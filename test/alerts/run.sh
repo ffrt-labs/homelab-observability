@@ -28,6 +28,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Why a message wasn't sent is in Grafana's log and nowhere else.
+trap '"${COMPOSE[@]}" logs --no-log-prefix grafana 2>/dev/null | grep -iE "level=(warn|error)|notif" | tail -n 60 >&2' ERR
+
 checks() {
 	"${COMPOSE[@]}" run --rm --no-deps checks "$@"
 }

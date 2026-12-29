@@ -51,8 +51,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class Server(http.server.ThreadingHTTPServer):
+    # Grafana sends every message of an evaluation at once. The default of 5
+    # waiting connections drops some, and Grafana tries those again only after
+    # group_interval, when the test has given up on them.
+    request_queue_size = 128
+
+
 if __name__ == "__main__":
-    server = http.server.ThreadingHTTPServer(
+    server = Server(
         ("", int(os.environ.get("PORT", "443"))), Handler
     )
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
