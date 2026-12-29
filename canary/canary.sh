@@ -1,7 +1,8 @@
 #!/bin/sh
-# The dead-man's switch, the disk check, and the host-memory check.
+# The dead-man's switch, the disk check, the host-memory check, and the
+# Evidence proxy check.
 #
-# All three are INVERTED heartbeats: this script pings only while it can
+# All four are INVERTED heartbeats: this script pings only while it can
 # prove things are healthy, and it is the ABSENCE of a ping that raises the
 # alarm via Healthchecks.io. Every failure path below therefore ends in "do
 # not ping" — a check that pings on error is worse than no check at all,
@@ -42,9 +43,11 @@ MEM_MIN_AVAIL_PCT="${MEM_MIN_AVAIL_PCT:-10}"
 MEMINFO_PATH="${MEMINFO_PATH:-/proc/meminfo}"
 CHECK_INTERVAL_SECONDS="${CHECK_INTERVAL_SECONDS:-300}"
 CURL_TIMEOUT="${CURL_TIMEOUT:-10}"
+EVIDENCE_PROXY_URL="${EVIDENCE_PROXY_URL:-http://evidence-proxy:8080}"
 HC_PING_URL_PIPELINE="${HC_PING_URL_PIPELINE:-}"
 HC_PING_URL_DISK="${HC_PING_URL_DISK:-}"
 HC_PING_URL_MEMORY="${HC_PING_URL_MEMORY:-}"
+HC_PING_URL_EVIDENCE="${HC_PING_URL_EVIDENCE:-}"
 
 # Run a single iteration and exit. Used by the test suite; unset in production.
 CANARY_ONCE="${CANARY_ONCE:-0}"
@@ -202,12 +205,45 @@ check_memory() {
 	return 1
 }
 
-log "canary starting: loki=$LOKI_URL window=$LOKI_WINDOW disk=$DISK_PATH threshold=${DISK_THRESHOLD_PCT}% mem_min_avail=${MEM_MIN_AVAIL_PCT}% interval=${CHECK_INTERVAL_SECONDS}s"
+# Broken can mean two things here: the proxy no longer answers Intake, or it
+# no longer refuses what it should (SPEC decision 18). An empty answer is
+# healthy, because Evidence is rare. Whether an app has gone quiet is for
+# Intake to notice, from its heartbeats.
+check_evidence() {
+	_now=$(date +%s)
+	_url="$EVIDENCE_PROXY_URL/evidence/agregado?start=$((_now - 300))000000000&end=${_now}000000000&limit=1"
+
+	if ! _body=$(curl -fsS --max-time "$CURL_TIMEOUT" "$_url" 2>/dev/null); then
+		log "evidence: proxy unreachable or its query failed — NOT pinging"
+		return 1
+	fi
+
+	_type=$(printf '%s' "$_body" |
+		jq -r 'select(.status == "success") | .data.resultType' 2>/dev/null)
+	if [ "$_type" != "streams" ]; then
+		log "evidence: proxy did not answer with log lines — NOT pinging"
+		return 1
+	fi
+
+	_status=$(curl -sS --max-time "$CURL_TIMEOUT" -o /dev/null -w '%{http_code}' \
+		"$_url&query=x" 2>/dev/null)
+	if [ "$_status" != "400" ]; then
+		log "evidence: proxy answered ${_status:-nothing} to a query of the caller's own, expected 400 — NOT pinging"
+		return 1
+	fi
+
+	log "evidence: proxy answers, and refuses another query"
+	send_ping "$HC_PING_URL_EVIDENCE" evidence
+	return 0
+}
+
+log "canary starting: loki=$LOKI_URL evidence_proxy=$EVIDENCE_PROXY_URL window=$LOKI_WINDOW disk=$DISK_PATH threshold=${DISK_THRESHOLD_PCT}% mem_min_avail=${MEM_MIN_AVAIL_PCT}% interval=${CHECK_INTERVAL_SECONDS}s"
 
 while :; do
 	check_pipeline || true
 	check_disk || true
 	check_memory || true
+	check_evidence || true
 
 	if [ "$CANARY_ONCE" = "1" ]; then
 		break

@@ -453,7 +453,8 @@ outside the Docker network, a statement inconsistent with joining the shared one
 
 **Chosen:** a private `observability` network for all five services; Grafana dual-homed
 onto `edge` as well. Caddy reaches Grafana; nothing else reaches anything. Cost: one extra
-`networks:` entry. It reduces the blast radius of a compromised app container from "can
+`networks:` entry. (Amended: one more service is dual-homed, for one fixed query — see
+[decision 18](#18-the-evidence-proxy).) It reduces the blast radius of a compromised app container from "can
 read every log line this server has ever produced" to "can talk to Caddy."
 
 Loki `auth_enabled` / multi-tenancy is **deferred**, filed next to `docker-socket-proxy`
@@ -499,6 +500,53 @@ container-down alert — the two are complementary, which is the point.
 
 Reads `/proc/meminfo`, which is not namespaced in a container and therefore reports the
 host's physical memory directly — no extra mount needed.
+
+### 18. The Evidence proxy
+
+*Added 2026-12-29.*
+
+Intake, a container from another repo, reads Agregado's [Evidence](evidence/v1/README.md) to
+file issues. Loki has no access control and holds every app's lines, MyCoach's health data
+included, so Intake must not reach Loki.
+
+**Chosen:** a HAProxy container, `evidence-proxy`, between the two. It answers
+`GET /evidence/agregado` with a start, an end and a limit, and writes the query itself. The
+stream selector and line filter for each app are in `evidence-proxy/apps.map`.
+
+- **It refuses, it doesn't ignore.** Parameters have one spelling and one order, so none can
+  be repeated, encoded or added. Request headers come from a short list that has no tenant
+  header and nothing that announces a body. A caller that tries more is refused with a 4xx,
+  visible in the proxy's log. That log holds nothing the caller wrote.
+- **HAProxy, not nginx or Caddy,** because it can check that list of header names and compare
+  the start with the end, without code of our own.
+- **At most 100 lines at a time,** because Loki can't pass on an answer over 4 MiB. It lets
+  such a request hang instead of failing. 100 lines of 16 KiB stay under that, even with
+  their quotes escaped.
+- **At most 7 days in one request, and two queries at a time,** so the proxy can't be used to
+  keep Loki busy.
+
+**The network.** This repo's compose file creates `evidence-read`, with a fixed name, and only
+the proxy joins it from here. Intake's compose file joins it as `external`. A network made by
+hand or by a deploy script would leave its settings unreviewed, and joining `observability`
+is what this decision avoids. The network has no way out and no address on the host.
+
+**The canary checks both directions.** It pings a check of its own only while the proxy
+answers its fixed query and refuses one with an added parameter. A separate check, because the
+log pipeline can be fine while the proxy is broken.
+
+**What a compromised Intake can still do:**
+
+- Read every Evidence line of Agregado from the last 90 days, the private fields and raw error
+  text included.
+- Keep the proxy busy, so that nobody can read Evidence. The canary then stops pinging.
+- Reach whatever its other network allows. It needs one for GitHub, and that belongs to its
+  own compose file.
+- Attack HAProxy itself. Whoever takes over that container is on `observability`, with Loki
+  open to it and a way to the internet. Against that: a pinned image, no capabilities, a
+  read-only file system, no credentials, and few features in use.
+
+> **Not solved by this.** A container with the Docker socket can join any network. Every
+> self-hosted runner has it, so Intake must not run on one.
 
 ---
 
@@ -674,3 +722,10 @@ shipped and was running.
 | 9 | `ERROR` means a person **or an agent** should act. The raw error text is private | [Decision 10](#10-the-v1-alert-set) |
 
 The producer contract stays as it was: the app writes to stdout and knows nothing else exists.
+
+### 2026-12-29 — the Evidence proxy
+
+| # | Change | Where |
+|---|---|---|
+| 10 | Grafana is no longer the only way to Loki from outside this stack. `evidence-proxy` answers one fixed query for each app, on a network of its own that Intake joins | [Decision 18](#18-the-evidence-proxy), [15](#15-network-topology) |
+| 11 | A fourth out-of-band canary check, for the Evidence proxy | [Decision 18](#18-the-evidence-proxy), [14](#14-dead-mans-switch) |

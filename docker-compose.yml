@@ -1,4 +1,4 @@
-# The observability stack. Four services here; Prometheus joins in task 3.
+# The observability stack. Five services here; Prometheus joins in task 3.
 #
 # Publishes NO host ports. Caddy (homelab-edge) is the only way in, and it
 # can only reach Grafana.
@@ -102,6 +102,34 @@ services:
       - observability
       - edge
 
+  # What Intake reads Evidence through, and the only container it can reach
+  # here. It writes the query to Loki itself, for the apps listed in
+  # evidence-proxy/apps.map, and refuses everything else (SPEC decision 18).
+  #
+  # Keep it in step with test/docker-compose.test.yml. test/check-topology.py
+  # compares the two.
+  evidence-proxy:
+    image: haproxy:3.4.11-alpine3.25@sha256:3b41d541392187c5cacf411a92e79e91201c250c1b89a501459a13ea0c042f25
+    container_name: evidence-proxy
+    restart: unless-stopped
+    logging: *default-logging
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    volumes:
+      - ./evidence-proxy:/usr/local/etc/haproxy:ro
+    # Loki may start later or get a new address: the proxy asks Docker's DNS
+    # again every few seconds.
+    depends_on:
+      - loki
+    networks:
+      - observability
+      - evidence-read
+
   # The dead-man's switch and the disk check. Both inverted heartbeats,
   # both delivered by Healthchecks.io over email, both entirely independent
   # of Grafana — so they survive the failures they exist to report.
@@ -129,6 +157,8 @@ services:
       HC_PING_URL_PIPELINE: ${HC_PING_URL_PIPELINE}
       HC_PING_URL_DISK: ${HC_PING_URL_DISK}
       HC_PING_URL_MEMORY: ${HC_PING_URL_MEMORY}
+      EVIDENCE_PROXY_URL: http://evidence-proxy:8080
+      HC_PING_URL_EVIDENCE: ${HC_PING_URL_EVIDENCE}
     volumes:
       # Read-only view of the host root filesystem, so `df` measures the
       # disk that actually matters. A second privileged-ish mount alongside
@@ -148,6 +178,17 @@ networks:
   # any secrets an app has printed to stdout (SPEC decision 15).
   observability:
     driver: bridge
+
+  # Where Intake reads Evidence. This file creates it, under a fixed name, so
+  # that Intake's compose file, in another repo, can join it as external.
+  # Nothing else may join: whoever does can read the Evidence. `internal`
+  # gives it no way out, and `isolated` leaves out the bridge address through
+  # which containers could reach services on the host itself.
+  evidence-read:
+    name: evidence-read
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 
   # Created by homelab-edge. Only Grafana joins it.
   edge:

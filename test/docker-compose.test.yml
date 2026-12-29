@@ -1,5 +1,5 @@
-# Test rig for the canary — the only bespoke code in the stack, and the
-# component the whole design leans on.
+# Test rig for the canary, the component the whole design leans on, and for
+# the Evidence proxy.
 #
 # Runs the real canary image against a REAL Loki, with the ping URLs pointed
 # at a stub that records what it receives. Log lines are pushed straight to
@@ -57,8 +57,50 @@ services:
       HC_PING_URL_PIPELINE: http://stub:8080/ping/pipeline
       HC_PING_URL_DISK: http://stub:8080/ping/disk
       HC_PING_URL_MEMORY: http://stub:8080/ping/memory
+      EVIDENCE_PROXY_URL: http://evidence-proxy:8080
+      HC_PING_URL_EVIDENCE: http://stub:8080/ping/evidence
     depends_on:
       - loki
 
+  # The production service with its production files. test/check-topology.py
+  # fails when it differs from ../docker-compose.yml. Not `extends`: that
+  # needs every variable of the production file to be set.
+  evidence-proxy:
+    image: haproxy:3.4.11-alpine3.25@sha256:3b41d541392187c5cacf411a92e79e91201c250c1b89a501459a13ea0c042f25
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 64
+    volumes:
+      - ../evidence-proxy:/usr/local/etc/haproxy:ro
+    networks:
+      - default
+      - evidence-read
+
+  # Started only via `docker compose run` by run-tests.sh.
+  proxy-test:
+    image: python:3.12-alpine
+    command: python /tests/proxy_test.py
+    volumes:
+      - ./evidence-proxy:/tests:ro
+
+  # Where Intake will be: on evidence-read and nothing else.
+  intake:
+    image: python:3.12-alpine
+    command: python /tests/network_test.py
+    volumes:
+      - ./evidence-proxy:/tests:ro
+    networks:
+      - evidence-read
+
 volumes:
   stub-requests:
+
+networks:
+  evidence-read:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

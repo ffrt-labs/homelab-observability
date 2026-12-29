@@ -1,0 +1,3 @@
+# Path, a space, and the query sent to Loki. Each line opens an app's lines to
+# whoever is on the evidence-read network. README "Adding an app" has the steps.
+/evidence/agregado {compose_project="agregado", compose_service=~"agregado|bridge-admin"} |~ `"evidence"\s*:\s*\{`
