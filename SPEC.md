@@ -665,3 +665,12 @@ decisions the spec had not reached.
 Change 6 is a correction found when `grafana.<domain>` returned no DNS at all; the wildcard
 that decision 8 assumed does not exist. Change 7 is a new decision, added after task 1 had
 shipped and was running.
+
+### 2026-12-29 — the Evidence format
+
+| # | Change | Where |
+|---|---|---|
+| 8 | An onboarded app writes its errors and heartbeats in the versioned [Evidence format](evidence/v1/README.md). Heartbeats are records of that format, and `evidence/heartbeats.json` is the only place that says how often each is expected | [Decision 2](#2-logs-carry-the-heartbeat-not-a-metrics-endpoint), [Roadmap task 4](#task-4--the-onboarding-contract) |
+| 9 | `ERROR` means a person **or an agent** should act. The raw error text is private | [Decision 10](#10-the-v1-alert-set) |
+
+The producer contract stays as it was: the app writes to stdout and knows nothing else exists.

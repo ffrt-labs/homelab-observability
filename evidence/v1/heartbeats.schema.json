@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/ffrt-labs/homelab-observability/main/evidence/v1/heartbeats.schema.json",
+  "title": "How often each heartbeat is expected, version 1",
+  "type": "object",
+  "required": [
+    "v",
+    "heartbeats"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "heartbeats": {
+      "type": "array",
+      "items": {
+        "description": "One operation, with either daily or every_hours.",
+        "type": "object",
+        "required": [
+          "app",
+          "op"
+        ],
+        "minProperties": 3,
+        "maxProperties": 3,
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "maxLength": 40
+          },
+          "op": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+            "maxLength": 64
+          },
+          "daily": {
+            "description": "At least one heartbeat on every calendar day in the zone, from the first time up to and including the second.",
+            "type": "object",
+            "required": [
+              "from",
+              "by",
+              "zone"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^(0[013-9]|1[0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              "by": {
+                "type": "string",
+                "pattern": "^(0[013-9]|1[0-9]|2[0-3]):[0-5][0-9]$"
+              },
+              "zone": {
+                "const": "Europe/Berlin"
+              }
+            }
+          },
+          "every_hours": {
+            "description": "Never longer than this without a heartbeat.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 168
+          }
+        }
+      }
+    }
+  }
+}

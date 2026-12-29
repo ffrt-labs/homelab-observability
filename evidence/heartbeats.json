@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "heartbeats": [
+    {
+      "app": "agregado",
+      "op": "preferences.regenerate",
+      "daily": { "from": "06:30", "by": "07:30", "zone": "Europe/Berlin" }
+    },
+    {
+      "app": "agregado",
+      "op": "digest.build",
+      "daily": { "from": "08:00", "by": "09:00", "zone": "Europe/Berlin" }
+    },
+    {
+      "app": "agregado",
+      "op": "article.enrich",
+      "every_hours": 12
+    }
+  ]
+}

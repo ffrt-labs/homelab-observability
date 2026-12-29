@@ -1,0 +1,17 @@
+{
+  "time": "2026-01-15T03:15:42Z",
+  "level": "INFO",
+  "msg": "backup finished",
+  "component": "backup",
+  "files": 12,
+  "evidence": {
+    "v": 1,
+    "id": "0b7e94d2c6a84f1f8d35e2097c41ab56",
+    "kind": "heartbeat",
+    "app": "bookshelf",
+    "version": "3f9a1c07be52d48e6a0b9c13d7f5e82460ab1c9d",
+    "install": "a81f3c5e7d9042b6950e1d3c7a2b4f68",
+    "surface": "web",
+    "op": "backup.run"
+  }
+}

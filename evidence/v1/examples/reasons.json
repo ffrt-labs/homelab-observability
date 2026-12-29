@@ -1,0 +1,182 @@
+{
+  "app/invalid/code-is-a-message.json": {
+    "at": "/codes",
+    "keyword": "pattern"
+  },
+  "app/invalid/missing-ops.json": {
+    "at": "/ops",
+    "keyword": "required"
+  },
+  "app/invalid/unknown-field.json": {
+    "at": "/fields/12",
+    "keyword": "enum"
+  },
+  "heartbeats/invalid/missing-zone.json": {
+    "at": "/heartbeats/0/daily/zone",
+    "keyword": "required"
+  },
+  "heartbeats/invalid/no-interval.json": {
+    "at": "/heartbeats/0",
+    "keyword": "minProperties"
+  },
+  "heartbeats/invalid/time-in-clock-change-hour.json": {
+    "at": "/heartbeats/0/daily/from",
+    "keyword": "pattern"
+  },
+  "heartbeats/invalid/two-intervals.json": {
+    "at": "/heartbeats/0",
+    "keyword": "maxProperties"
+  },
+  "record/invalid/app-is-capitalized.json": {
+    "at": "/evidence/app",
+    "keyword": "pattern"
+  },
+  "record/invalid/code-ends-in-newline.json": {
+    "at": "/evidence/code",
+    "keyword": "pattern"
+  },
+  "record/invalid/code-is-a-message.json": {
+    "at": "/evidence/code",
+    "keyword": "pattern"
+  },
+  "record/invalid/code-too-long.json": {
+    "at": "/evidence/code",
+    "keyword": "maxLength"
+  },
+  "record/invalid/err-too-long.json": {
+    "at": "/err",
+    "keyword": "maxLength"
+  },
+  "record/invalid/error-below-error-level.json": {
+    "at": "/level",
+    "keyword": "const"
+  },
+  "record/invalid/file-absolute.json": {
+    "at": "/evidence/file",
+    "keyword": "pattern"
+  },
+  "record/invalid/file-is-a-url.json": {
+    "at": "/evidence/file",
+    "keyword": "pattern"
+  },
+  "record/invalid/file-leaves-the-repo.json": {
+    "at": "/evidence/file",
+    "keyword": "pattern"
+  },
+  "record/invalid/file-with-line-number.json": {
+    "at": "/evidence/file",
+    "keyword": "pattern"
+  },
+  "record/invalid/flattened-name-beside-group.json": {
+    "at": "/evidence_code",
+    "keyword": "false schema"
+  },
+  "record/invalid/func-is-a-closure.json": {
+    "at": "/evidence/func",
+    "keyword": "not"
+  },
+  "record/invalid/func-not-normalized.json": {
+    "at": "/evidence/func",
+    "keyword": "pattern"
+  },
+  "record/invalid/func-without-file.json": {
+    "at": "/evidence/file",
+    "keyword": "dependentRequired"
+  },
+  "record/invalid/heartbeat-at-error-level.json": {
+    "at": "/level",
+    "keyword": "const"
+  },
+  "record/invalid/heartbeat-from-web-page.json": {
+    "at": "/evidence/surface",
+    "keyword": "const"
+  },
+  "record/invalid/heartbeat-with-code.json": {
+    "at": "/evidence/code",
+    "keyword": "false schema"
+  },
+  "record/invalid/heartbeat-without-op.json": {
+    "at": "/evidence/op",
+    "keyword": "required"
+  },
+  "record/invalid/id-as-uuid.json": {
+    "at": "/evidence/id",
+    "keyword": "pattern"
+  },
+  "record/invalid/install-is-a-name.json": {
+    "at": "/evidence/install",
+    "keyword": "pattern"
+  },
+  "record/invalid/missing-cause.json": {
+    "at": "/evidence/cause",
+    "keyword": "required"
+  },
+  "record/invalid/missing-group.json": {
+    "at": "/evidence",
+    "keyword": "required"
+  },
+  "record/invalid/missing-install.json": {
+    "at": "/evidence/install",
+    "keyword": "required"
+  },
+  "record/invalid/missing-v.json": {
+    "at": "/evidence/v",
+    "keyword": "required"
+  },
+  "record/invalid/missing-version.json": {
+    "at": "/evidence/version",
+    "keyword": "required"
+  },
+  "record/invalid/server-uses-web-code.json": {
+    "at": "/evidence/code",
+    "keyword": "not"
+  },
+  "record/invalid/time-without-offset.json": {
+    "at": "/time",
+    "keyword": "pattern"
+  },
+  "record/invalid/unknown-cause.json": {
+    "at": "/evidence/cause",
+    "keyword": "enum"
+  },
+  "record/invalid/unknown-field.json": {
+    "at": "/evidence/title",
+    "keyword": "additionalProperties"
+  },
+  "record/invalid/unknown-kind.json": {
+    "at": "/evidence/kind",
+    "keyword": "enum"
+  },
+  "record/invalid/unknown-version.json": {
+    "at": "/evidence/v",
+    "keyword": "const"
+  },
+  "record/invalid/user-is-an-email.json": {
+    "at": "/evidence/user",
+    "keyword": "pattern"
+  },
+  "record/invalid/user-is-null.json": {
+    "at": "/evidence/user",
+    "keyword": "type"
+  },
+  "record/invalid/v-as-text.json": {
+    "at": "/evidence/v",
+    "keyword": "const"
+  },
+  "record/invalid/version-is-a-tag.json": {
+    "at": "/evidence/version",
+    "keyword": "pattern"
+  },
+  "record/invalid/web-code-not-listed.json": {
+    "at": "/evidence/code",
+    "keyword": "enum"
+  },
+  "record/invalid/web-with-op.json": {
+    "at": "/evidence/op",
+    "keyword": "false schema"
+  },
+  "record/invalid/web-without-file-blames-the-app.json": {
+    "at": "/evidence/cause",
+    "keyword": "const"
+  }
+}

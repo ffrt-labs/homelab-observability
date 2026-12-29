@@ -32,6 +32,13 @@ Task 1 of the [roadmap](SPEC.md#roadmap). Collection, search, and the two out-of
 Not yet: Prometheus, container metrics, Docker events, Telegram, and every Grafana alert
 rule. Those are tasks 2 and 3.
 
+## What an app writes
+
+Every app writes structured JSON to stdout. An app that wants its failures and missing jobs
+noticed also writes [Evidence](evidence/v1/README.md): log lines in a fixed, versioned
+format, with a schema and examples to copy. [`evidence/heartbeats.json`](evidence/heartbeats.json)
+says how often each job is expected to report.
+
 ## How it works
 
 - **Collection is automatic and repo-free.** Alloy uses `discovery.docker`, so every
@@ -170,6 +177,12 @@ into a reassurance.
 It also runs on every pull request, alongside `docker compose config`, Alloy config
 validation and shellcheck. Those PR jobs run on GitHub's runners, never on the self-hosted
 one — that runner executes inside the LAN, and pull-request code has no business there.
+
+The [Evidence format](evidence/v1/README.md) has a check of its own, which needs only Node:
+
+```bash
+cd test/evidence && npm ci --ignore-scripts && npm test
+```
 
 ## Backups
 
