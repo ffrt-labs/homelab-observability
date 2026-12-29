@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/ffrt-labs/homelab-observability/main/evidence/v1/record.schema.json",
+  "title": "Evidence record, version 1",
+  "description": "One line of a server's stdout that carries a record. Other fields may stand beside the group; they are private.",
+  "type": "object",
+  "required": [
+    "time",
+    "level",
+    "msg",
+    "evidence"
+  ],
+  "properties": {
+    "time": {
+      "description": "RFC 3339 with an offset or Z, at most nanoseconds.",
+      "x-publishable": true,
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "level": {
+      "description": "ERROR for an error, INFO for a heartbeat.",
+      "x-publishable": false,
+      "type": "string"
+    },
+    "msg": {
+      "description": "Text for the owner.",
+      "x-publishable": false,
+      "type": "string",
+      "maxLength": 500
+    },
+    "err": {
+      "description": "The raw error text.",
+      "x-publishable": false,
+      "type": "string",
+      "maxLength": 2000
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "v",
+        "id",
+        "kind",
+        "app",
+        "version",
+        "install",
+        "surface"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "v": {
+          "description": "Version of this format.",
+          "x-publishable": true,
+          "const": 1
+        },
+        "id": {
+          "description": "Random ID of this one record.",
+          "x-publishable": true,
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "kind": {
+          "description": "What the record is.",
+          "x-publishable": true,
+          "enum": [
+            "error",
+            "heartbeat"
+          ]
+        },
+        "app": {
+          "description": "The app's repository name, in lower case.",
+          "x-publishable": true,
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 40
+        },
+        "version": {
+          "description": "Full commit the running build was made from.",
+          "x-publishable": true,
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|unset)$"
+        },
+        "install": {
+          "description": "Random ID of this install.",
+          "x-publishable": false,
+          "type": "string",
+          "pattern": "^([0-9a-f]{32}|unset)$"
+        },
+        "user": {
+          "description": "Random ID of the user. Left out if the app doesn't tell users apart.",
+          "x-publishable": false,
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "surface": {
+          "description": "Where it happened: in the app's process or in a page in a browser.",
+          "x-publishable": true,
+          "enum": [
+            "server",
+            "web"
+          ]
+        },
+        "code": {
+          "description": "What went wrong, from the list the app publishes.",
+          "x-publishable": true,
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "maxLength": 64
+        },
+        "cause": {
+          "description": "What failed: the app's own code, something it depends on, or unknown.",
+          "x-publishable": true,
+          "enum": [
+            "own",
+            "dependency",
+            "unknown"
+          ]
+        },
+        "op": {
+          "description": "What the app was doing, from the list the app publishes.",
+          "x-publishable": true,
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "maxLength": 64
+        },
+        "file": {
+          "description": "Source file, relative to the root of the repository. No line number.",
+          "x-publishable": true,
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\\.[a-z]+$",
+          "maxLength": 200
+        },
+        "func": {
+          "description": "Function in that file, normalized as the format describes.",
+          "x-publishable": true,
+          "type": "string",
+          "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*$",
+          "maxLength": 120,
+          "not": {
+            "pattern": "(^|\\.)func[0-9]+(\\.|$)"
+          }
+        }
+      },
+      "dependentRequired": {
+        "func": [
+          "file"
+        ]
+      }
+    }
+  },
+  "patternProperties": {
+    "^evidence_": false
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "kind": {
+                "const": "error"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "evidence"
+        ]
+      },
+      "then": {
+        "properties": {
+          "level": {
+            "const": "ERROR"
+          },
+          "evidence": {
+            "required": [
+              "code",
+              "cause"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "kind": {
+                "const": "heartbeat"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "evidence"
+        ]
+      },
+      "then": {
+        "properties": {
+          "level": {
+            "const": "INFO"
+          },
+          "evidence": {
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "surface": {
+                "const": "server"
+              },
+              "code": false,
+              "cause": false,
+              "file": false,
+              "func": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "surface": {
+                "const": "web"
+              }
+            },
+            "required": [
+              "surface"
+            ]
+          }
+        },
+        "required": [
+          "evidence"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "code": {
+                "enum": [
+                  "web.error",
+                  "web.type_error",
+                  "web.range_error",
+                  "web.reference_error",
+                  "web.syntax_error",
+                  "web.uri_error",
+                  "web.dom_exception",
+                  "web.other"
+                ]
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "error"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "op": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "not": {
+                    "required": [
+                      "file"
+                    ]
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "cause": {
+                      "const": "unknown"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "evidence": {
+            "properties": {
+              "code": {
+                "not": {
+                  "pattern": "^web\\."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

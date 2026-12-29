@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/ffrt-labs/homelab-observability/main/evidence/v1/app.schema.json",
+  "title": "What an app publishes about its Evidence, version 1",
+  "type": "object",
+  "required": [
+    "v",
+    "app",
+    "codes",
+    "ops",
+    "fields"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "app": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "maxLength": 40
+    },
+    "codes": {
+      "description": "Every error code the app can write, with a sentence that is safe to publish.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+        "maxLength": 64
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "ops": {
+      "description": "Every operation the app can write, with a sentence that is safe to publish.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+        "maxLength": 64
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "fields": {
+      "description": "Every field of the evidence group the app can write.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "v",
+          "id",
+          "kind",
+          "app",
+          "version",
+          "install",
+          "user",
+          "surface",
+          "code",
+          "cause",
+          "op",
+          "file",
+          "func"
+        ]
+      }
+    }
+  }
+}

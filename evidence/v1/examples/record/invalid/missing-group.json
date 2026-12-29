@@ -1,0 +1,7 @@
+{
+  "time": "2026-01-15T08:00:03.120456789+01:00",
+  "level": "ERROR",
+  "msg": "loading the shelf failed",
+  "component": "shelf",
+  "err": "query shelf: relation \"books\" does not exist"
+}

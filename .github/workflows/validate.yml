@@ -29,6 +29,11 @@ jobs:
           HC_PING_URL_PIPELINE=http://example.invalid/ping/pipeline
           HC_PING_URL_DISK=http://example.invalid/ping/disk
           HC_PING_URL_MEMORY=http://example.invalid/ping/memory
+          HC_PING_URL_EVIDENCE=http://example.invalid/ping/evidence
+          MYCOACH_DB_TAILNET_IP=192.0.2.1
+          MYCOACH_GRAFANA_DB_PASSWORD=placeholder
+          TELEGRAM_BOT_TOKEN=placeholder
+          TELEGRAM_CHAT_ID=0
           EOF
 
       - name: docker compose config
@@ -36,6 +41,19 @@ jobs:
 
       - name: docker compose config (test rig)
         run: docker compose -f test/docker-compose.test.yml config -q
+
+      - name: Networks and settings around the Evidence proxy
+        run: python3 test/check-topology.py
+
+      # Keep the digest in step with docker-compose.yml.
+      - name: Validate the Evidence proxy's configuration
+        run: |
+          docker run --rm --network none -v "$PWD/evidence-proxy:/usr/local/etc/haproxy:ro" \
+            haproxy:3.4.11-alpine3.25@sha256:3b41d541392187c5cacf411a92e79e91201c250c1b89a501459a13ea0c042f25 \
+            haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+
+      - name: Secrets and provisioning agree with each other
+        run: pip install --quiet PyYAML==6.0.3 && python3 test/test_config.py
 
       # Checks component wiring and argument types, not merely that the file
       # parses. Keep the digest in step with docker-compose.yml.
@@ -46,15 +64,44 @@ jobs:
             validate /etc/alloy/config.alloy
 
       - name: Shellcheck the canary
-        run: shellcheck --shell=sh canary/canary.sh && shellcheck test/run-tests.sh
+        run: shellcheck --shell=sh canary/canary.sh && shellcheck test/run-tests.sh test/alerts/run.sh
+
+  evidence:
+    name: Evidence format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+
+      # Other repositories copy these schemas and examples, so a mistake here
+      # becomes a mistake in every app. package-lock.json pins the validator.
+      - name: Check the schemas, examples and expected heartbeats
+        working-directory: test/evidence
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm test
 
   canary:
-    name: Canary behaviour
+    name: Canary and Evidence proxy behaviour
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # The real canary image against a real Loki. Four of the five cases
-      # assert that no ping is sent — the inversion is the whole point.
-      - name: Run canary test suite
+      # The real canary and Evidence proxy against a real Loki. Most canary
+      # cases assert that no ping is sent, which is the whole point.
+      - name: Run the canary and Evidence proxy tests
         run: test/run-tests.sh
+
+  alerts:
+    name: Alert behaviour
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The production alerting files in a real Grafana, reading a real Loki,
+      # with a stub in place of Telegram. About ten minutes, because it waits
+      # for the moment a duplicate message could be sent.
+      - name: Run alert test suite
+        run: test/alerts/run.sh

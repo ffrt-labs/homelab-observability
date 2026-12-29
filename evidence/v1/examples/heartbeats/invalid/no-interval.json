@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "heartbeats": [
+    {
+      "app": "bookshelf",
+      "op": "backup.run"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "time": "2026-01-15T08:00:03.120456789+01:00",
+  "level": "ERROR",
+  "msg": "loading the shelf failed",
+  "component": "shelf",
+  "err": "query shelf: relation \"books\" does not exist",
+  "evidence": {
+    "v": 1,
+    "id": "5d1c0a4e8b7f42d69e03c1a7b25f8d64",
+    "kind": "error",
+    "app": "bookshelf",
+    "version": "3f9a1c07be52d48e6a0b9c13d7f5e82460ab1c9d",
+    "surface": "server",
+    "code": "shelf.load_failed",
+    "cause": "own",
+    "op": "shelf.show",
+    "file": "internal/shelf/page.go",
+    "func": "App.show"
+  }
+}

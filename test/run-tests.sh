@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Behaviour tests for the canary. See docker-compose.test.yml for the rig.
+# Behaviour tests for the canary and the Evidence proxy. See
+# docker-compose.test.yml for the rig.
 #
-# Four of the five cases assert that NO ping is sent. That inversion is the
+# Most canary cases assert that NO ping is sent. That inversion is the
 # whole point: a canary that pings when it should not is strictly worse than
 # no canary, because it converts an outage into a reassurance.
 #
@@ -56,6 +57,16 @@ push_lines() {
 	sleep 3
 }
 
+pass() {
+	echo "  PASS  $1"
+	passed=$((passed + 1))
+}
+
+fail() {
+	echo "  FAIL  $1"
+	failed=$((failed + 1))
+}
+
 expect_ping() {
 	local path="$1" desc="$2"
 	if stub_log | grep -qF "$path"; then
@@ -86,7 +97,7 @@ echo "Starting test rig (fresh Loki, empty stub)..."
 # build and passes no matter what canary.sh says.
 "${COMPOSE[@]}" build canary >/dev/null
 
-"${COMPOSE[@]}" up -d loki stub >/dev/null
+"${COMPOSE[@]}" up -d loki stub evidence-proxy >/dev/null
 
 # The Loki image is distroless, so it cannot carry a Docker healthcheck.
 # Poll /ready from the canary image, which has curl.
@@ -151,6 +162,44 @@ reset_stub
 push_lines
 run_canary_once
 expect_ping "/ping/pipeline" "pings when Loki reports recent lines"
+
+echo "10. Evidence proxy in front of a working Loki"
+reset_stub
+run_canary_once
+expect_ping "/ping/evidence" "pings when the Evidence proxy answers and refuses"
+
+echo "11. Evidence proxy unreachable"
+reset_stub
+run_canary_once "EVIDENCE_PROXY_URL=http://127.0.0.1:9999"
+expect_no_ping "/ping/evidence" "fails closed when the Evidence proxy cannot be reached"
+
+echo "12. Evidence proxy that accepts a caller's own query"
+reset_stub
+run_canary_once "EVIDENCE_PROXY_URL=http://stub:8080/open"
+expect_no_ping "/ping/evidence" "does not ping when the Evidence proxy refuses nothing"
+
+# Two containers on purpose: the suite needs Loki to write its lines, and
+# Intake must not be able to reach Loki at all.
+echo "13. what gets through the Evidence proxy"
+if "${COMPOSE[@]}" run --rm --no-deps proxy-test; then
+	pass "answers only the fixed query"
+else
+	fail "answers only the fixed query (see above)"
+fi
+
+echo "14. what a container on evidence-read alone can reach"
+if "${COMPOSE[@]}" run --rm --no-deps intake; then
+	pass "reaches the Evidence proxy and not Loki, the stub or the internet"
+else
+	fail "reaches the Evidence proxy and not Loki, the stub or the internet (see above)"
+fi
+
+# Last, because it stops Loki.
+echo "15. Evidence proxy with Loki down"
+reset_stub
+"${COMPOSE[@]}" stop loki >/dev/null 2>&1
+run_canary_once
+expect_no_ping "/ping/evidence" "does not ping when the Evidence proxy cannot reach Loki"
 
 echo
 echo "passed: $passed   failed: $failed"

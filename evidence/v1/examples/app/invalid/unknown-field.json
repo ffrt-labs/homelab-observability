@@ -1,0 +1,32 @@
+{
+  "v": 1,
+  "app": "bookshelf",
+  "codes": {
+    "app.panic": "The app crashed while handling a request",
+    "app.start_failed": "The app could not start",
+    "covers.rate_limited": "The cover service refused because of its rate limit",
+    "shelf.load_failed": "The shelf could not be loaded",
+    "web.other": "A page reported an error of no known type",
+    "web.type_error": "A page's script used a value of the wrong type"
+  },
+  "ops": {
+    "backup.run": "Back up the library",
+    "cover.fetch": "Fetch a book cover",
+    "shelf.show": "Show a shelf"
+  },
+  "fields": [
+    "v",
+    "id",
+    "kind",
+    "app",
+    "version",
+    "install",
+    "surface",
+    "code",
+    "cause",
+    "op",
+    "file",
+    "func",
+    "title"
+  ]
+}

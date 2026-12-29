@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "heartbeats": [
+    {
+      "app": "bookshelf",
+      "op": "backup.run",
+      "daily": {
+        "from": "03:15",
+        "by": "04:00"
+      }
+    }
+  ]
+}
