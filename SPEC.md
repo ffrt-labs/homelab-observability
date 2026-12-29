@@ -256,7 +256,8 @@ The correct distinction:
 - **Generic alerts** — work on *any* container, require zero domain knowledge. These are
   platform features and belong here.
 - **Business-logic alerts** — require per-app knowledge. These belong to a **per-app
-  onboarding step**, not to this repo's v1.
+  onboarding step**, not to this repo's v1. That step now exists for apps that write Evidence:
+  see [decision 19](#19-outage-and-silence-alerts).
 
 ### 10. The v1 alert set
 
@@ -576,6 +577,52 @@ log pipeline can be fine while the proxy is broken.
 > **Not solved by this.** A container with the Docker socket can join any network. Every
 > self-hosted runner has it, so Intake must not run on one.
 
+### 19. Outage and Silence alerts
+
+*Added 2026-12-29.*
+
+An app that writes [Evidence](evidence/v1/README.md) says what failed and which jobs were done.
+Faults, the app's own mistakes, become issues once Intake runs. What only the owner can clear
+goes to Telegram:
+
+- **An Outage** is an error record with `cause` `dependency`. All Outages of an app are one
+  problem, as in [decision 17](#17-the-error-alert-and-its-message). It ends an hour after the
+  last one.
+- **A Silence** is an expected heartbeat that is missing. Each operation is a problem of its
+  own.
+
+**Every error line belongs to exactly one alert.** The error alert leaves out a line only if
+each condition of the Outage alert holds, apart from `cause`. A record that is invalid, or that
+carries an unset or unknown install, is not an Outage, so it stays in the error alert. Dropping
+it would hide a misconfigured app. The rules can check the shape of the fields they use, but not
+the whole schema or the app's list of codes. Intake does that.
+
+**Until Intake is live, Faults and unknown causes stay in the error alert** through one marked
+line in `errors.yml`.
+
+**When a heartbeat is missing comes from `evidence/heartbeats.json` alone.** The rules are
+generated from it and CI fails if they differ. A daily window is compared as wall-clock time in
+its zone, inside the query, so it doesn't move when the clocks change. A run that comes late ends
+the alert. An alert waits 5 minutes, because the last line may still be on its way.
+
+**No heartbeat at all counts as missing.** An app that died, one whose logs stopped and one that
+was never deployed look the same in Loki, so all of them alert. The price is that an operation
+must have reported once before it is added to the file.
+
+**The install ID is written into the rules at deploy.** It is private, this repo is public, and
+Grafana doesn't expand environment variables in a rule's query.
+
+> **Accepted trade-offs:**
+>
+> - One failure can cause both: an Outage at 08:00 that stops the Digest, and at 09:05 the
+>   Silence of the Digest. The first says why, the second what is missing.
+> - A Silence can't be told from a broken collector here. The dead-man's switch
+>   ([decision 14](#14-dead-mans-switch)) reports that by email.
+> - An Outage in something used once a day is "over" an hour later, though nobody fixed it.
+>
+> **A failed deploy** isn't in the logs. Each app's repository reports its own. Agregado's does so
+> from a GitHub-hosted runner, straight to Telegram, so it doesn't need this stack or the box.
+
 ---
 
 ## Roadmap
@@ -768,3 +815,9 @@ The producer contract stays as it was: the app writes to stdout and knows nothin
 
 Changes 12 and 14 are decisions. Change 13 is a correction: a substring match would fire on
 lines that only mention an error.
+
+### 2026-12-29 — Outage and Silence alerts
+
+| # | Change | Where |
+|---|---|---|
+| 16 | Apps that write Evidence get alerts of their own for Outages and Silence. Their Faults leave Telegram once Intake is live | [Decision 19](#19-outage-and-silence-alerts), [9](#9-no-application-specific-alerts-in-v1), [10](#10-the-v1-alert-set) |

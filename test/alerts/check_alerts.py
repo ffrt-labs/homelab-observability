@@ -5,8 +5,10 @@ the Telegram stub. Everything between is the production provisioning.
 
     check_alerts.py ready   wait until Loki, Grafana and the stub answer
     check_alerts.py fire    push lines, expect one message per failing app
+    check_alerts.py silence expect one message per missing heartbeat
     check_alerts.py burst   push 200 more lines for each failing app
     check_alerts.py quiet   expect nothing new until after group_interval
+    check_alerts.py end     end some of the problems, expect one message for each
 """
 
 import html
@@ -19,12 +21,20 @@ import time
 import urllib.parse
 import urllib.request
 
+from check_queries import DELETE, expr
+
 LOKI = os.environ["LOKI_URL"]
 GRAFANA = os.environ["GRAFANA_URL"]
 STUB = os.environ["STUB_URL"]
+INSTALL = os.environ["AGREGADO_INSTALL_ID"]
 READY_TIMEOUT = 180
 # Longer than one evaluation (1m) plus group_wait (30s).
 FIRE_TIMEOUT = 240
+# Longer than the 3 minutes until article.enrich is missing, 5 minutes pending,
+# one evaluation and group_wait.
+SILENCE_TIMEOUT = 660
+# Longer than what is left of the Outage's hour, plus group_interval.
+END_TIMEOUT = 1500
 # Longer than group_interval (5m): the first moment a duplicate could be sent.
 QUIET_SECONDS = 360
 
@@ -76,6 +86,54 @@ CASES = {
 }
 EXPECTED = {app for app, (alerts, _) in CASES.items() if alerts}
 
+
+
+def record(msg, **group):
+    return {
+        "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - group.pop("ago", 0))),
+        "level": "INFO" if group["kind"] == "heartbeat" else "ERROR",
+        "msg": msg,
+        "evidence": {
+            "v": 1,
+            "id": "5d1c0a4e8b7f42d69e03c1a7b25f8d64",
+            "app": "agregado",
+            "version": "3f9a1c07be52d48e6a0b9c13d7f5e82460ab1c9d",
+            "install": INSTALL,
+            "surface": "server",
+        }
+        | group,
+    }
+
+
+def error(**group):
+    return record(MARKER, kind="error", code="shelf.load_failed", **group)
+
+
+# What an app that writes Evidence logs. How each line is sorted is
+# check_queries.py's to test. Here: what arrives in Telegram.
+OUTAGE_AGO = 35 * 60  # so that it ends while the test runs
+EVIDENCE = [
+    # (container, compose project, seconds ago, line)
+    *[("agregado-agregado-1", "agregado", OUTAGE_AGO, error(cause="dependency"))] * 50,
+    ("agregado-bridge-admin-1", "agregado", OUTAGE_AGO, error(cause="dependency")),
+    ("agregado-bridge-admin-1", "agregado", OUTAGE_AGO, error(cause="own")),
+    ("agregado-dev-1", "agregado-dev", 0, error(cause="dependency", install="unset")),
+    # The last enriched Article: 12 hours are over 3 minutes into the test.
+    ("agregado-old-1", "agregado", 12 * 3600 - 180,
+     record("enriched", kind="heartbeat", op="article.enrich", ago=12 * 3600 - 180)),
+]
+EXPECTED_ERRORS = {f"{app}: error" for app in EXPECTED} | {
+    "agregado: outage",
+    "agregado-dev-1: error",
+}
+FAULT = "agregado-bridge-admin-1: error"
+# Digest and preferences never had a heartbeat, as before the first deploy.
+EXPECTED_SILENCES = {
+    "agregado: silence (article.enrich)",
+    "agregado: silence (digest.build)",
+    "agregado: silence (preferences.regenerate)",
+}
+
 failures = []
 
 
@@ -87,7 +145,7 @@ def check(ok, description, detail=""):
 
 def push(apps, copies):
     now = time.time_ns()
-    streams = [
+    push_streams(
         {
             "stream": {"container": app, "compose_service": app, "compose_project": "test"},
             "values": [
@@ -96,10 +154,24 @@ def push(apps, copies):
             ],
         }
         for app in apps
-    ]
+    )
+
+
+def push_evidence(lines):
+    now = time.time_ns()
+    push_streams(
+        {
+            "stream": {"container": container, "compose_service": "x", "compose_project": project},
+            "values": [[str(now - ago * 10**9 + i), json.dumps(line)]],
+        }
+        for i, (container, project, ago, line) in enumerate(lines)
+    )
+
+
+def push_streams(streams):
     request = urllib.request.Request(
         f"{LOKI}/loki/api/v1/push",
-        json.dumps({"streams": streams}).encode(),
+        json.dumps({"streams": list(streams)}).encode(),
         {"Content-Type": "application/json"},
     )
     urllib.request.urlopen(request, timeout=30).close()
@@ -111,8 +183,40 @@ def messages():
         return json.load(r)
 
 
-def app_of(message):
-    return html.unescape(re.sub("<.*?>", "", message["fields"]["text"])).split(":")[0]
+def headline(message):
+    return html.unescape(re.sub("<.*?>", "", message["fields"]["text"])).strip().splitlines()[0]
+
+
+def wait_for(headlines, timeout, after=0):
+    """The messages after the first `after`, once these headlines have arrived."""
+    deadline = time.time() + timeout
+    while time.time() < deadline and not headlines <= {headline(m) for m in messages()[after:]}:
+        time.sleep(5)
+    time.sleep(20)  # room for anything unexpected in the same evaluation
+    return messages()[after:]
+
+
+def check_each_once(got, expected):
+    headlines = [headline(m) for m in got]
+    for line in sorted(expected):
+        check(headlines.count(line) == 1, f"one message: {line}", f"got {headlines.count(line)}")
+
+
+def query_of(message):
+    """The query and start time its link opens in Explore, or None."""
+    link = re.search(r'<a href="(https://grafana\.example\.com/explore\?[^"]+)"', message)
+    if not link:
+        return None
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(html.unescape(link[1])).query)
+    pane = json.loads(query["panes"][0])["logs"]
+    assert pane["datasource"] == "loki", pane
+    return pane["queries"][0]["expr"], int(pane["range"]["from"]) / 1000
+
+
+def check_private(got):
+    text = json.dumps(got)
+    check(MARKER not in text, "no log text is sent")
+    check(INSTALL not in text, "no install ID is sent")
 
 
 def ready():
@@ -128,22 +232,19 @@ def ready():
     check(not urls, "the rig is up", urls)
 
 
+def faults_alert():
+    """Whether Intake isn't live yet (README "Once Intake is live")."""
+    return DELETE in expr(lambda rule: rule["uid"] == "app-errors")
+
+
 def fire():
     push(CASES, copies=1)
-    deadline = time.time() + FIRE_TIMEOUT
-    while time.time() < deadline and {app_of(m) for m in messages()} < EXPECTED:
-        time.sleep(5)
-    time.sleep(20)  # room for anything unexpected in the same evaluation
-    got = messages()
-    apps = [app_of(m) for m in got]
-
-    for app, (alerts, _) in CASES.items():
-        check(
-            apps.count(app) == int(alerts),
-            f"{app}: {'one message' if alerts else 'no message'}",
-            f"got {apps.count(app)}",
-        )
-    check(set(apps) <= set(CASES), "nothing else is sent", sorted(set(apps) - set(CASES)))
+    push_evidence(EVIDENCE)
+    expected = EXPECTED_ERRORS | ({FAULT} if faults_alert() else set())
+    got = wait_for(expected, FIRE_TIMEOUT)
+    check_each_once(got, expected)
+    unexpected = {headline(m) for m in got} - expected
+    check(not unexpected, "nothing else is sent", sorted(unexpected))
     if not got:
         return
 
@@ -152,24 +253,59 @@ def fire():
         and all(m["fields"]["chat_id"] == "-1001234567890" for m in got),
         "the token and chat ID come from the environment",
     )
-    check(MARKER not in json.dumps(got), "no log text is sent")
+    check_private(got)
 
-    sample = next((m["fields"]["text"] for m in got if app_of(m) == "json-upper"), "")
-    print("\n" + sample + "\n")
-    check("json-upper: error" in sample, "a message names the app and the kind")
-    check(re.search(r"Since \d+ \w+ \d\d:\d\d CES?T", sample), "a message says since when")
-    link = re.search(r'<a href="(https://grafana\.example\.com/explore\?[^"]+)"', sample)
-    check(link, "a message links to Grafana")
-    if link:
-        query = urllib.parse.parse_qs(urllib.parse.urlsplit(html.unescape(link[1])).query)
-        pane = json.loads(query["panes"][0])["logs"]
+    for title, query in [
+        ("json-upper: error", '{container="json-upper"}'),
+        ("agregado: outage", 'evidence_cause="dependency"'),
+    ]:
+        sample = next((m["fields"]["text"] for m in got if headline(m) == title), "")
+        print(f"\n{sample}\n")
+        check(re.search(r"Since \d+ \w+ \d\d:\d\d CES?T", sample), f"{title}: says since when")
+        opens = query_of(sample)
         check(
-            pane["datasource"] == "loki"
-            and '{container="json-upper"}' in pane["queries"][0]["expr"]
-            and 0 < time.time() - int(pane["range"]["from"]) / 1000 < 7200,
-            "the link opens that app's logs around the start",
-            pane,
+            opens and query in opens[0] and 0 < time.time() - opens[1] < 7200,
+            f"{title}: links to the logs around the start",
+            opens,
         )
+
+
+def silence():
+    # Anything else in the stub was checked by fire(), or is wrong.
+    got = [m for m in wait_for(EXPECTED_SILENCES, SILENCE_TIMEOUT) if headline(m) not in EXPECTED_ERRORS | {FAULT}]
+    check_each_once(got, EXPECTED_SILENCES)
+    unexpected = {headline(m) for m in got} - EXPECTED_SILENCES
+    check(not unexpected, "nothing else is sent", sorted(unexpected))
+    check_private(got)
+    sample = next((m["fields"]["text"] for m in got if "digest.build" in headline(m)), "")
+    print(f"\n{sample}\n")
+    opens = query_of(sample)
+    check(
+        opens and 'evidence_op="digest.build"' in opens[0] and 80000 < time.time() - opens[1] < 90000,
+        "the link opens the last day of that operation",
+        opens,
+    )
+
+
+def end():
+    before = len(messages())
+    push_evidence(
+        ("agregado-agregado-1", "agregado", 0, record("done", kind="heartbeat", op=op))
+        for op in ["article.enrich", "digest.build"]
+    )
+    # The preferences stay silent, and the generic errors go on for an hour.
+    over = {
+        "agregado: outage, over",
+        "agregado: silence (article.enrich), over",
+        "agregado: silence (digest.build), over",
+    } | ({f"{FAULT}, over"} if faults_alert() else set())
+    got = wait_for(over, END_TIMEOUT, after=before)
+    check_each_once(got, over)
+    unexpected = {headline(m) for m in got} - over
+    check(not unexpected, "nothing else is sent", sorted(unexpected))
+    check_private(got)
+    if got:
+        print(f"\n{got[0]['fields']['text']}\n")
 
 
 def quiet():
@@ -185,6 +321,10 @@ if __name__ == "__main__":
         ready()
     elif command == "fire":
         fire()
+    elif command == "silence":
+        silence()
+    elif command == "end":
+        end()
     elif command == "burst":
         push(EXPECTED, copies=200)
     elif command == "quiet":

@@ -28,6 +28,7 @@ jobs:
       # repo will ever add, including the Telegram bot token and chat ID.
       - name: Verify required secrets and variables are present
         env:
+          AGREGADO_INSTALL_ID: ${{ secrets.AGREGADO_INSTALL_ID }}
           EDGE_BASE_DOMAIN: ${{ vars.EDGE_BASE_DOMAIN }}
           GF_SECURITY_ADMIN_PASSWORD: ${{ secrets.GF_SECURITY_ADMIN_PASSWORD }}
           HC_PING_URL_PIPELINE: ${{ secrets.HC_PING_URL_PIPELINE }}
@@ -43,7 +44,7 @@ jobs:
           for name in EDGE_BASE_DOMAIN GF_SECURITY_ADMIN_PASSWORD HC_PING_URL_EVIDENCE \
                       HC_PING_URL_PIPELINE HC_PING_URL_DISK HC_PING_URL_MEMORY \
                       MYCOACH_DB_TAILNET_IP MYCOACH_GRAFANA_DB_PASSWORD \
-                      TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+                      TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID AGREGADO_INSTALL_ID; do
             value="$(printenv "$name" || true)"
             if [ -z "$value" ]; then
               missing="$missing $name"
@@ -72,6 +73,13 @@ jobs:
           TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID=${{ secrets.TELEGRAM_CHAT_ID }}
           EOF
+
+      # The Evidence rules count only the owner's installs. Which those are is
+      # private, so the committed rules hold names in their place.
+      - name: Write the install IDs into the alert rules
+        env:
+          AGREGADO_INSTALL_ID: ${{ secrets.AGREGADO_INSTALL_ID }}
+        run: grafana/write-install-ids.sh grafana/provisioning/alerting
 
       # Created by homelab-edge, but declared external here. Idempotent, and
       # makes a cold rebuild in either order work.
