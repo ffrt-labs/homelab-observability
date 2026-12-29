@@ -6,13 +6,20 @@ No Docker needed: python3 test/test_config.py   (requires PyYAML)
 import os
 import pathlib
 import re
+import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
 
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ALERTING = ROOT / "grafana/provisioning/alerting"
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "grafana"))
+import evidence_alerts  # noqa: E402
 
 
 def load(path):
@@ -119,6 +126,100 @@ class Alerting(unittest.TestCase):
         self.assertEqual(len(policies), 1, "a second policy would replace the first")
         self.assertIn(policies[0]["receiver"], names)
         self.assertEqual(policies[0]["repeat_interval"], "4h")
+
+    def test_silence_messages_name_the_operation(self):
+        for rule in self.rules:
+            if rule["labels"]["kind"] == "silence":
+                with self.subTest(rule["uid"]):
+                    self.assertIn("op", rule["labels"])
+
+
+class Evidence(unittest.TestCase):
+    def test_rules_follow_heartbeats_json_and_apps_map(self):
+        self.assertEqual(
+            evidence_alerts.OUTPUT.read_text(),
+            evidence_alerts.generate(evidence_alerts.OUTPUT.read_text()),
+            "run python3 grafana/evidence_alerts.py",
+        )
+
+    def test_a_rule_no_longer_wanted_is_deleted(self):
+        # Grafana keeps a rule that is merely gone from the file, and a
+        # leftover silence would alert forever.
+        gone = "silence-0123456789abcdef"
+        before = evidence_alerts.OUTPUT.read_text() + f"      - uid: {gone}\n"
+        after = evidence_alerts.generate(before)
+        self.assertEqual(yaml.safe_load(after)["deleteRules"], [{"orgId": 1, "uid": gone}])
+        self.assertEqual(evidence_alerts.generate(after), after)
+
+    def test_every_expected_heartbeat_has_a_rule(self):
+        beats = load("evidence/heartbeats.json")["heartbeats"]
+        rules = yaml.safe_load(evidence_alerts.OUTPUT.read_text())["groups"][0]["rules"]
+        silences = [r["labels"] for r in rules if r["labels"]["kind"] == "silence"]
+        self.assertEqual(
+            sorted((b["app"], b["op"]) for b in beats),
+            sorted((r["app"], r["op"]) for r in silences),
+        )
+
+    def test_error_alert_leaves_out_what_the_outage_alert_counts(self):
+        rules = load("grafana/provisioning/alerting/errors.yml")["groups"][0]["rules"]
+        expr = "\n".join(l.strip() for l in rules[0]["data"][0]["model"]["expr"].splitlines())
+        for app, project in evidence_alerts.apps().items():
+            with self.subTest(app):
+                clause = evidence_alerts.none_of(evidence_alerts.error_record(app, project))
+                wanted = "\n".join(l.strip() for l in clause.splitlines())
+                self.assertIn(wanted, expr, "each app needs this block in errors.yml:\n" + clause)
+
+    def test_install_ids_stay_out_of_the_messages(self):
+        for path in ALERTING.glob("*.yml"):
+            for group in yaml.safe_load(path.read_text()).get("groups", []):
+                for rule in group["rules"]:
+                    with self.subTest(rule["uid"]):
+                        shown = str([rule["title"], rule["labels"], rule["annotations"]])
+                        self.assertNotRegex(shown, r"INSTALL_ID|evidence_install")
+
+
+class InstallIds(unittest.TestCase):
+    NAMES = {evidence_alerts.placeholder(app) for app in evidence_alerts.apps()}
+    STEP = step("deploy", "deploy", "Write the install IDs into the alert rules")
+
+    def write(self, value):
+        with tempfile.TemporaryDirectory() as directory:
+            shutil.copytree(ALERTING, directory, dirs_exist_ok=True)
+            result = subprocess.run(
+                [ROOT / "grafana/write-install-ids.sh", directory],
+                env={"PATH": os.environ["PATH"]} | {name: value for name in self.NAMES},
+                capture_output=True,
+                text=True,
+            )
+            rules = "".join(p.read_text() for p in sorted(pathlib.Path(directory).glob("*.yml")))
+        return result, rules
+
+    def test_every_name_is_replaced(self):
+        result, rules = self.write("0123456789abcdef" * 2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotRegex(rules, r"\w_INSTALL_ID")
+        self.assertIn('ev_install="0123456789abcdef0123456789abcdef"', rules)
+        self.assertIn('ev_install!="0123456789abcdef0123456789abcdef"', rules)
+
+    def test_anything_but_an_id_stops_the_deploy_without_being_shown(self):
+        for value in ["", "unset", "ABCDEF" * 6, "someone@example.com"]:
+            with self.subTest(value):
+                result, rules = self.write(value)
+                self.assertEqual(result.returncode, 1)
+                self.assertRegex(result.stdout, r"::error::\w+_INSTALL_ID")
+                if value:
+                    self.assertNotIn(value, result.stdout + result.stderr)
+
+    def test_the_deploy_has_them_all(self):
+        self.assertLessEqual(self.NAMES, set(self.STEP["env"]))
+        self.assertLessEqual(self.NAMES, set(GUARD["env"]))
+        for name in self.NAMES:
+            self.assertRegex(run_guard(**{name: ""}).stdout, rf"::error::.*\b{name}\b")
+
+    def test_they_are_written_before_grafana_starts(self):
+        steps = load(".github/workflows/deploy.yml")["jobs"]["deploy"]["steps"]
+        start = next(i for i, s in enumerate(steps) if s.get("name") == "Start services")
+        self.assertLess(steps.index(self.STEP), start)
 
 
 if __name__ == "__main__":

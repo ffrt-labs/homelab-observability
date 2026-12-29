@@ -64,7 +64,7 @@ jobs:
             validate /etc/alloy/config.alloy
 
       - name: Shellcheck the canary
-        run: shellcheck --shell=sh canary/canary.sh && shellcheck test/run-tests.sh test/alerts/run.sh
+        run: shellcheck --shell=sh canary/canary.sh && shellcheck test/run-tests.sh test/alerts/run.sh grafana/write-install-ids.sh
 
   evidence:
     name: Evidence format
@@ -101,7 +101,8 @@ jobs:
       - uses: actions/checkout@v4
 
       # The production alerting files in a real Grafana, reading a real Loki,
-      # with a stub in place of Telegram. About ten minutes, because it waits
-      # for the moment a duplicate message could be sent.
+      # with a stub in place of Telegram. About half an hour, because it waits
+      # for problems to start and end, and for the moment a duplicate message
+      # could be sent.
       - name: Run alert test suite
         run: test/alerts/run.sh

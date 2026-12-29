@@ -1,14 +1,16 @@
 # Test rig for the alert path: a real Loki, a real Grafana with the production
 # alerting files, and a stub that answers as api.telegram.org.
 #
-# Started by run.sh, which creates TLS_DIR with a throwaway certificate.
+# Started by run.sh, which creates TLS_DIR with a throwaway certificate and
+# ALERTING_DIR with the alerting files as the deploy leaves them.
 name: obs-alerts-test
 
 services:
   loki:
     image: grafana/loki:3.7.3@sha256:70b9f699fc9bb868b62f1cfd4f787dfa50242f1fd92e6089787d5d7daea75fe8
     user: root
-    command: -config.file=/etc/loki/loki-config.yml
+    # Accepts old lines, for check_queries.py. Otherwise as in production.
+    command: -config.file=/etc/loki/loki-config.yml -validation.reject-old-samples=false
     volumes:
       - ../../loki/loki-config.yml:/etc/loki/loki-config.yml:ro
 
@@ -24,8 +26,8 @@ services:
       # Trust the stub's certificate.
       SSL_CERT_FILE: /tls/cert.pem
     volumes:
-      # Production files, unmodified.
-      - ../../grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
+      # Production files. Only the install ID is a test value.
+      - ${ALERTING_DIR:-/nonexistent}:/etc/grafana/provisioning/alerting:ro
       - ../../grafana/provisioning/datasources/loki.yml:/etc/grafana/provisioning/datasources/loki.yml:ro
       - ${TLS_DIR:-/nonexistent}:/tls:ro
     depends_on:
@@ -49,10 +51,13 @@ services:
   # Started only via `docker compose run` by run.sh.
   checks:
     image: python:3.12-alpine
-    entrypoint: python -u /check_alerts.py
+    entrypoint: python -u
     environment:
       LOKI_URL: http://loki:3100
       GRAFANA_URL: http://grafana:3000
       STUB_URL: https://telegram
+      AGREGADO_INSTALL_ID: ${AGREGADO_INSTALL_ID:-}
     volumes:
+      - ./check_queries.py:/check_queries.py:ro
+      - ../../evidence/v1/examples:/examples:ro
       - ./check_alerts.py:/check_alerts.py:ro

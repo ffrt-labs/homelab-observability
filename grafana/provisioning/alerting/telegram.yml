@@ -4,6 +4,7 @@
 # A rule supplies:
 #   label      app    what is failing, as the message should name it
 #   label      kind   error, outage or silence
+#   label      op     optional, the operation a silence is about
 #   annotation logs   optional LogQL query the message links to in Explore
 #
 # Never put log text or query results in a label or annotation. Telegram is a
@@ -39,7 +40,11 @@ templates:
       {{ define "telegram.time" }}{{ . | tz "Europe/Berlin" | date "2 Jan 15:04 MST" }}{{ end }}
 
       {{ define "telegram.explore" -}}
-      {{- $panes := printf `{"logs":{"datasource":"loki","queries":[{"refId":"A","datasource":{"type":"loki","uid":"loki"},"expr":%q}],"range":{"from":"%d","to":"now"}}}` .Annotations.logs (.StartsAt.Add -3600000000000).UnixMilli -}}
+      {{- /* From an hour before the start, or for a silence from a day before: the
+             job may have failed long before it counted as missing. */ -}}
+      {{- $from := .StartsAt.Add -3600000000000 -}}
+      {{- if eq .Labels.kind "silence" }}{{ $from = .StartsAt.Add -86400000000000 }}{{ end -}}
+      {{- $panes := printf `{"logs":{"datasource":"loki","queries":[{"refId":"A","datasource":{"type":"loki","uid":"loki"},"expr":%q}],"range":{"from":"%d","to":"now"}}}` .Annotations.logs $from.UnixMilli -}}
       explore?schemaVersion=1&orgId=1&panes={{ $panes | urlquery }}
       {{- end }}
 
@@ -47,6 +52,7 @@ templates:
       {{ range .Alerts -}}
       {{ with .Labels.app }}{{ . | html }}{{ else }}{{ .Labels.alertname | html }}{{ end -}}
       : {{ with .Labels.kind }}{{ . | html }}{{ else }}alert{{ end }}
+      {{- with .Labels.op }} ({{ . | html }}){{ end }}
       {{- if eq .Status "resolved" }}, over{{ end }}
       Since {{ template "telegram.time" .StartsAt }}
       {{- if eq .Status "resolved" }} until {{ template "telegram.time" .EndsAt }}{{ end }}

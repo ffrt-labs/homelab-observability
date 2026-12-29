@@ -21,7 +21,8 @@ collector can be replaced later without any application changing.
 ## What ships today
 
 Tasks 1 and 2 of the [roadmap](SPEC.md#roadmap). Collection, search, the out-of-band alerts,
-and a Telegram message when any container logs an error.
+and a Telegram message when any container logs an error. For apps that write Evidence, also one
+when something they depend on fails and one when a job doesn't run.
 
 | Service | Role |
 |---|---|
@@ -157,6 +158,12 @@ network's settings, and recreate it afterwards.
    returns them, that `/evidence/agregado` doesn't, and the other way round.
 4. Whoever is on `evidence-read` can then read that app's Evidence. Review the change with
    that in mind.
+5. For its alerts, run `python3 grafana/evidence_alerts.py`. Then `python3 test/test_config.py`
+   prints the block that `errors.yml` needs for the app, so that an Outage doesn't alert twice.
+   Add the app's install ID as a secret, `<APP>_INSTALL_ID`, in both places of `deploy.yml` that
+   name `AGREGADO_INSTALL_ID`.
+6. Deploy the app first. Add its jobs to `evidence/heartbeats.json` only once each has
+   reported, because a job that has never reported counts as missing at once.
 
 ## Telegram alerts
 
@@ -172,10 +179,39 @@ It is sent again every 4 hours while errors continue. An hour after the last one
 message says it is over. Messages never hold log text
 ([decision 17](SPEC.md#17-the-error-alert-and-its-message)).
 
+An app that writes [Evidence](evidence/v1/README.md) has two more
+([decision 19](SPEC.md#19-outage-and-silence-alerts)):
+
+| First line | Meaning | Ends |
+|---|---|---|
+| `agregado: outage` | Something the app depends on failed, or a setting is wrong (`cause` is `dependency`) | An hour after the last such error |
+| `agregado: silence (digest.build)` | That job didn't report when `evidence/heartbeats.json` expects it | When it reports again |
+
+An Outage is left out of the error alert. The app's other errors, such as
+`agregado-agregado-1: error`, still alert there.
+
+### Once Intake is live
+
+Faults then become issues and needn't alert. In `grafana/provisioning/alerting/errors.yml`,
+delete the line below the comment `DELETE THIS LINE when Intake is live`, and the comment:
+
+```
+or ev_cause!="dependency"
+```
+
+Nothing else changes. Outages, Silences, invalid records, records from an unknown install and
+the errors of apps without Evidence keep alerting.
+
 | File in `grafana/provisioning/alerting/` | Holds |
 |---|---|
 | `telegram.yml` | Contact point, message template, notification policy |
 | `errors.yml` | The error alert, and how it decides that a line is an error |
+| `evidence.yml` | The Outage and Silence alerts. Generated: run `python3 grafana/evidence_alerts.py` after changing `evidence/heartbeats.json` or `evidence-proxy/apps.map` |
+
+The committed rules hold a name, `AGREGADO_INSTALL_ID`, where the deploy puts the app's
+private install ID. After a `git pull` by hand, `docker compose up` alone would start rules
+that match no install, and every Silence would alert. Run the deploy workflow instead, or
+`AGREGADO_INSTALL_ID=... grafana/write-install-ids.sh grafana/provisioning/alerting` first.
 
 - **To add an alert,** add a file with its rule. Give the rule the labels `app` and `kind`
   (`error`, `outage` or `silence`), and a `logs` annotation with the query the link should
@@ -198,9 +234,9 @@ message says it is over. Messages never hold log text
 3. **GitHub repo settings** → Settings → Secrets and variables → Actions:
    - **Variables**: `EDGE_BASE_DOMAIN` = your bare domain (must match `homelab-edge`).
    - **Secrets**: `GF_SECURITY_ADMIN_PASSWORD`, `HC_PING_URL_PIPELINE`, `HC_PING_URL_DISK`,
-     `HC_PING_URL_MEMORY`, `HC_PING_URL_EVIDENCE`.
-
-     `HC_PING_URL_MEMORY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (step 4).
+     `HC_PING_URL_MEMORY`, `HC_PING_URL_EVIDENCE`,
+     `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (step 4), and `AGREGADO_INSTALL_ID`, the same
+     value as Agregado's variable `INSTALL_ID`.
 
    > **Set `GF_SECURITY_ADMIN_PASSWORD` before the first deploy.** Grafana honours it only
    > when it initialises its database. Deploy once without it and the volume holds
@@ -306,8 +342,9 @@ files agree with each other. It needs only Python and PyYAML.
 
 `test/alerts/run.sh` runs the production alerting files in a real Grafana against a real Loki,
 with a stub in place of Telegram. It checks which log lines alert, what the messages say, and
-that a burst or a restart doesn't send a second one. It needs Docker and takes about ten
-minutes.
+that a burst or a restart doesn't send a second one. For Evidence it also checks when a
+heartbeat is missing, on the days the clocks change too, and that every error record, invalid
+ones included, belongs to exactly one alert. It needs Docker and takes about half an hour.
 
 The canary's test runs against a **real Loki**, with the ping URLs pointed at a stub that records
 what it receives:
@@ -341,7 +378,8 @@ cd test/evidence && npm ci --ignore-scripts && npm test
 None, deliberately. Telemetry is regenerable and time-decaying; the thing that must survive
 a rebuild is the configuration, and that is in Git. **`docker compose down -v` on this repo
 is a supported, non-destructive operation** — which cannot be said of any application's
-Postgres.
+Postgres. It also deletes the heartbeats, so each expected job alerts as silent until it next
+reports.
 
 ## Known accepted risks
 

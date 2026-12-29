@@ -45,6 +45,14 @@ groups:
           # This stack's own containers are left out. Loki and Grafana log the
           # queries they run, this one included, and the canary covers them.
           #
+          # An app that writes Evidence has an Outage alert of its own, in
+          # evidence.yml, so those lines are left out here: one failure, one
+          # message. Only a record that is right in every field below is left
+          # out. Records that are invalid or carry another install count here,
+          # like any other error line, so that none goes unnoticed. The `or`s
+          # after `| json` are one block for each app, from the first
+          # `compose_project` to its `ev_cause` lines.
+          #
           # The window is an hour so that an app failing every few minutes
           # stays one problem. The alert ends an hour after the last error.
           - refId: A
@@ -63,6 +71,22 @@ groups:
                     or `(?i)^(\x1b\[[\d;]*m|\[)*\d{4}[-/]\d\d[-/]\d\d[T ]\d\d:\d\d:\d\d([.,]\d+)?(Z|[+-]\d\d:?\d\d| [A-Z]{3,4})?(\x1b\[[\d;]*m|\[\d+\]|[][\s|(<-])*([-|]\s*[\w.]+\s*[-|]\s*)?(error|err|fatal|critical|crit|panic|emerg)[]\s:|>)\x1b-]`
                     or `^(\x1b\[[\d;]*m|\[[^]]*\]\s*|[\w.-]+: )*\[?(ERROR|FATAL|CRITICAL|PANIC)[]\s:|>)\x1b-]`
                     or `(?i)^([\w./-]+: )?(error|fatal|panic): `
+                    | json ev_level="level", ev_time="time", ev_v="evidence.v", ev_id="evidence.id", ev_kind="evidence.kind", ev_app="evidence.app", ev_version="evidence.version", ev_install="evidence.install", ev_surface="evidence.surface", ev_code="evidence.code", ev_cause="evidence.cause", ev_op="evidence.op"
+                    | drop __error__, __error_details__
+                    | compose_project!="agregado"
+                      or ev_app!="agregado"
+                      or ev_install!="AGREGADO_INSTALL_ID"
+                      or ev_v!="1"
+                      or ev_id!~"[0-9a-f]{32}"
+                      or ev_version!~"[0-9a-f]{40}|unset"
+                      or ev_level!="ERROR"
+                      or ev_kind!="error"
+                      or ev_surface!~"server|web"
+                      or ev_code!~"[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+"
+                      or ev_op!~"([a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+)?"
+                      or ev_cause!~"own|dependency|unknown"
+                      # DELETE THIS LINE when Intake is live: Faults then become issues only.
+                      or ev_cause!="dependency"
                   [1h]
                 ))
           - refId: B
