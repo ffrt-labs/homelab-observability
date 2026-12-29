@@ -1,0 +1,77 @@
+# Alert 5: any container logging an error (SPEC decision 10).
+#
+# Provisioned rules can't be edited in the Grafana UI. To tune this one, copy
+# it there, change the copy, and bring the result back here.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: errors
+    folder: Alerts
+    interval: 1m
+    rules:
+      - uid: app-errors
+        title: App logs errors
+        labels:
+          # `$$` because Grafana expands environment variables in labels, but
+          # not in annotations.
+          app: '{{ $$labels.container }}'
+          kind: error
+        annotations:
+          logs: '{container="{{ $labels.container }}"} |~ `(?i)err|fatal|crit|panic|"level":\s*[56]0`'
+        for: 0s
+        # An empty result is the normal case: nothing logged an error.
+        noDataState: OK
+        # Loki being down is the canary's to report, by email. Keeping the last
+        # state also stops a deploy, which restarts Loki, from ending an alert
+        # and raising it again.
+        execErrState: KeepLast
+        condition: B
+        data:
+          # The severity must be where the line's own format puts it. The word
+          # "error" somewhere in the text doesn't count. In order:
+          #
+          #   1. a level field in JSON, by name or as pino's number (50, 60)
+          #   2. a level field in logfmt, outside quoted values
+          #   3. no field, but a severity after a timestamp: Postgres,
+          #      RabbitMQ, nginx, Python
+          #   4. no field or timestamp, an upper-case severity first,
+          #      perhaps after "[tag] " or "name: "
+          #   5. the same in any case, if a colon follows: "pg_dump: error: "
+          #
+          # Loki's detected_level isn't used, because for lines without a
+          # level field it matches the word anywhere.
+          #
+          # This stack's own containers are left out. Loki and Grafana log the
+          # queries they run, this one included, and the canary covers them.
+          #
+          # The window is an hour so that an app failing every few minutes
+          # stays one problem. The alert ends an hour after the last error.
+          - refId: A
+            datasourceUid: loki
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            model:
+              refId: A
+              queryType: instant
+              expr: |
+                sum by (container) (count_over_time(
+                  {container=~".+", container!~"alloy|canary|grafana|loki"}
+                    |~ `(?i)^\s*\{.*"(level|lvl|severity)"\s*:\s*("(error|err|fatal|critical|crit|panic|emerg|emergency)"|[56]0\b)`
+                    or `(?i)^(([^"]|"([^"\\]|\\.)*")*\s)?(level|lvl|severity)="?(error|err|fatal|critical|crit|panic|emerg|emergency)\b`
+                    or `(?i)^(\x1b\[[\d;]*m|\[)*\d{4}[-/]\d\d[-/]\d\d[T ]\d\d:\d\d:\d\d([.,]\d+)?(Z|[+-]\d\d:?\d\d| [A-Z]{3,4})?(\x1b\[[\d;]*m|\[\d+\]|[][\s|(<-])*([-|]\s*[\w.]+\s*[-|]\s*)?(error|err|fatal|critical|crit|panic|emerg)[]\s:|>)\x1b-]`
+                    or `^(\x1b\[[\d;]*m|\[[^]]*\]\s*|[\w.-]+: )*\[?(ERROR|FATAL|CRITICAL|PANIC)[]\s:|>)\x1b-]`
+                    or `(?i)^([\w./-]+: )?(error|fatal|panic): `
+                  [1h]
+                ))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]

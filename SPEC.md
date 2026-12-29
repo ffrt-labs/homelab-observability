@@ -1,7 +1,7 @@
 # homelab-observability — v1 Spec
 
 Status: **agreed, not yet implemented**
-Date: 2026-07-19 (amended 2026-07-20 — see [Amendments](#amendments))
+Date: 2026-07-19 (last amended 2026-12-29 — see [Amendments](#amendments))
 Related: [`ffrt-labs/agregado#4`](https://github.com/ffrt-labs/agregado/issues/4) (the producer-side counterpart)
 
 ---
@@ -292,13 +292,14 @@ background noise, which is how one ends up back at the original problem. The cos
 re-levelling some log statements in the apps — that is the work, not a distraction from it.
 
 **(b) Notification throttling is mandatory.** A crash loop emitting 10k errors must produce
-*one* Telegram message. Grafana notification policy: group by alert rule, `group_interval`
-~5m, `repeat_interval` ~4h so an unresolved problem re-nags without spamming. **Without
-this, (a) is dangerous.**
+*one* Telegram message. Grafana notification policy: group by alert rule and app (amended),
+`group_interval` ~5m, `repeat_interval` ~4h so an unresolved problem re-nags without
+spamming. **Without this, (a) is dangerous.**
 
 > **Best-effort caveat:** only well-behaved producers emit a parseable `level`. Postgres,
-> RabbitMQ and others emit their own formats, so alert #5 falls back to substring matching
-> on them. The generic error alert is therefore *reliable* on structured producers and
+> RabbitMQ and others emit their own formats, so alert #5 falls back to a severity in the
+> place their format puts one (amended — see [decision 17](#17-the-error-alert-and-its-message)).
+> The generic error alert is therefore *reliable* on structured producers and
 > *best-effort* elsewhere — which is exactly the incentive the onboarding contract exists
 > to create.
 
@@ -500,6 +501,33 @@ container-down alert — the two are complementary, which is the point.
 Reads `/proc/meminfo`, which is not namespaced in a container and therefore reports the
 host's physical memory directly — no extra mount needed.
 
+### 17. The error alert and its message
+
+*Added 2026-12-29, with task 2.*
+
+**A message never holds log text.** Telegram is a third party, and error text holds URLs,
+provider responses and, on a bad day, credentials. A message gives the app, the kind of
+problem, since when, and a link to the logs in Grafana, which stays on the LAN. The roadmap
+issue for task 2 asked for the first error line; that is dropped.
+
+**The level decides, not the word.** Lines that mention an error at `INFO` or `WARN` are
+common and mean nothing is wrong. Where a line has a level field, only that field counts.
+Where it has none, the severity must be where such formats put one: after the timestamp, or
+first on the line. Loki's `detected_level` isn't used, because without a level field it
+matches the word anywhere in the line.
+
+**This stack's own containers are left out.** Loki and Grafana log the queries they run, so
+the rule could match itself. The canary already covers this stack, out-of-band.
+
+**One problem is one app and one kind of problem.** The policy groups by alert rule and app.
+Grouping by rule alone would put every failing app in one message, sent again whenever
+another app joined or left. The app is named by its container, because one compose project
+here holds many unrelated apps. The rule looks back one hour, so an app that fails every few
+minutes stays one problem, and the alert ends an hour after the last error.
+
+> **Accepted trade-off:** a second, different error in the same app within that hour sends no
+> message of its own. Telling errors apart is not this alert's job.
+
 ---
 
 ## Roadmap
@@ -527,8 +555,7 @@ Telegram, every Grafana alert rule, the README onboarding contract.
 ### Task 2 — the Telegram path, proven on the alert that needs nothing new
 
 Telegram bot, contact point, notification policy (`group_interval` ~5m, `repeat_interval`
-~4h), and alert 5 — which requires only Loki, already delivered. Exported to YAML and
-committed.
+~4h), and alert 5 — which requires only Loki, already delivered. Committed as YAML.
 
 **Before Prometheus, contradicting decision 11's sequencing**, for three reasons. The
 notification policy is the highest-risk piece of the alerting design and has nothing to do
@@ -665,3 +692,15 @@ decisions the spec had not reached.
 Change 6 is a correction found when `grafana.<domain>` returned no DNS at all; the wildcard
 that decision 8 assumed does not exist. Change 7 is a new decision, added after task 1 had
 shipped and was running.
+
+### 2026-12-29 — task 2
+
+| # | Change | Where |
+|---|---|---|
+| 8 | Messages hold no log text. The "first error line" asked for in task 2's issue, and the "free-form error text" in decision 3's comparison, are dropped | [Decision 17](#17-the-error-alert-and-its-message) |
+| 9 | Alert 5's fallback looks for a severity where the format puts one, not for a substring, and leaves out this stack's own containers | [Decision 10](#10-the-v1-alert-set), [17](#17-the-error-alert-and-its-message) |
+| 10 | Notifications group by alert rule and app, not by alert rule alone | [Decision 10](#10-the-v1-alert-set), [17](#17-the-error-alert-and-its-message) |
+| 11 | Alert 5 was written as YAML and tested in CI, not built in the UI and exported. It has no threshold to tune, and this way it was never only in a volume | [Decision 6](#6-configuration-lives-in-git-the-grafana-volume-is-disposable) |
+
+Changes 8 and 10 are decisions. Change 9 is a correction: a substring match would fire on
+lines that only mention an error.

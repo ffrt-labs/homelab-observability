@@ -1,6 +1,6 @@
 # homelab-observability
 
-The observability stack for this home server. Four containers, one compose file, and two
+The observability stack for this home server. Four containers, one compose file, and
 alerts that arrive without anyone having to go looking.
 
 `SPEC.md` is the design of record, including its **Amendments** section. This README covers
@@ -20,17 +20,18 @@ collector can be replaced later without any application changing.
 
 ## What ships today
 
-Task 1 of the [roadmap](SPEC.md#roadmap). Collection, search, and the two out-of-band alerts.
+Tasks 1 and 2 of the [roadmap](SPEC.md#roadmap). Collection, search, the out-of-band alerts,
+and a Telegram message when any container logs an error.
 
 | Service | Role |
 |---|---|
 | **Alloy** | Reads container logs via Docker service discovery, ships them to Loki |
 | **Loki** | Log store. Filesystem backend, 90-day retention, per-stream rate limits |
-| **Grafana** | Query UI, at `grafana.<EDGE_BASE_DOMAIN>` behind Caddy |
+| **Grafana** | Query UI, at `grafana.<EDGE_BASE_DOMAIN>` behind Caddy, and alerts to Telegram |
 | **canary** | The dead-man's switch, the disk check, and the host-memory check |
 
-Not yet: Prometheus, container metrics, Docker events, Telegram, and every Grafana alert
-rule. Those are tasks 2 and 3.
+Not yet: Prometheus, container metrics, Docker events, and the alerts that need them. Those
+are task 3.
 
 ## How it works
 
@@ -83,6 +84,33 @@ consecutive checks before Healthchecks.io alarms. The exact instant of an OOM ki
 caught instead by the container-down alert in task 3 — the two are complementary. Tune the
 floor with `MEM_MIN_AVAIL_PCT` (default 10).
 
+## Telegram alerts
+
+A container that logs an error sends one message, however many lines it logs:
+
+```
+agregado-agregado-1: error
+Since 29 Dec 14:41 CET
+Open in Grafana
+```
+
+It is sent again every 4 hours while errors continue. An hour after the last one, a final
+message says it is over. Messages never hold log text
+([decision 17](SPEC.md#17-the-error-alert-and-its-message)).
+
+| File in `grafana/provisioning/alerting/` | Holds |
+|---|---|
+| `telegram.yml` | Contact point, message template, notification policy |
+| `errors.yml` | The error alert, and how it decides that a line is an error |
+
+- **To add an alert,** add a file with its rule. Give the rule the labels `app` and `kind`
+  (`error`, `outage` or `silence`), and a `logs` annotation with the query the link should
+  open. The policy and the message need no change. In labels, write `$$labels`, not `$labels`.
+- **To mute an app for a while,** add a silence in Grafana with `app=<container>`. Silences
+  live in the Grafana volume, so `down -v` ends them.
+- **An app that alerts on something no one needs to look at** should log it at `WARN`
+  ([decision 10](SPEC.md#10-the-v1-alert-set)).
+
 ## One-time setup
 
 1. **Healthchecks.io** (free tier) — create **three** checks:
@@ -95,7 +123,7 @@ floor with `MEM_MIN_AVAIL_PCT` (default 10).
 3. **GitHub repo settings** → Settings → Secrets and variables → Actions:
    - **Variables**: `EDGE_BASE_DOMAIN` = your bare domain (must match `homelab-edge`).
    - **Secrets**: `GF_SECURITY_ADMIN_PASSWORD`, `HC_PING_URL_PIPELINE`, `HC_PING_URL_DISK`,
-     `HC_PING_URL_MEMORY`.
+     `HC_PING_URL_MEMORY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (step 4).
 
    > **Set `GF_SECURITY_ADMIN_PASSWORD` before the first deploy.** Grafana honours it only
    > when it initialises its database. Deploy once without it and the volume holds
@@ -103,10 +131,25 @@ floor with `MEM_MIN_AVAIL_PCT` (default 10).
    > The deploy workflow refuses to start when it is blank, but the guard only helps if it
    > is in place before the first run. Recovery is `docker compose down -v`, which is safe
    > here — the Grafana volume is a disposable cache and Git is the source of truth.
-4. **Merge the `@grafana` route in `homelab-edge`.** Grafana publishes no host port; Caddy
+4. **A Telegram bot.**
+   - In Telegram, send `/newbot` to [@BotFather](https://t.me/BotFather) and answer its two
+     questions. It replies with the bot token.
+   - Open the new bot's chat and press **Start**. A bot can't write to you first.
+   - Get the chat ID. This asks for the token without showing it or keeping it in the shell
+     history, and prints the ID of each chat that has written to the bot:
+
+     ```bash
+     read -rs TOKEN && curl -s "https://api.telegram.org/bot$TOKEN/getUpdates" \
+       | jq '.result[].message.chat | {id, type}'; unset TOKEN
+     ```
+
+     No output means the bot has received nothing in the last 24 hours: send it a message and
+     run it again.
+   - Save the two values as the secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+5. **Merge the `@grafana` route in `homelab-edge`.** Grafana publishes no host port; Caddy
    is the only way to reach it. That PR restarts Caddy for every app on the box, so do it
    once, deliberately.
-5. Push to `main`.
+6. Push to `main`.
 
 ## Verification
 
@@ -152,10 +195,38 @@ docker compose stop canary
 docker compose start canary
 ```
 
+### Exercising the Telegram alert
+
+Run this on the server after a deploy. The container logs 200 errors and stays up long enough
+to be collected:
+
+```bash
+docker run --rm --name telegram-test alpine sh -c \
+  'for i in $(seq 200); do echo "{\"level\":\"ERROR\",\"msg\":\"alert test $i\"}"; done; sleep 60'
+```
+
+Expect exactly **one** message, `telegram-test: error`, within about three minutes, and a
+second one saying it is over about an hour later. The link should open Explore on the test
+lines. If nothing arrives, Grafana says why:
+
+```bash
+docker compose logs grafana | grep -E 'ngalert|telegram' | grep -E 'level=(warn|error)'
+```
+
+To see the 4-hour repeat, keep the container logging for over four hours: replace the command
+with `while :; do echo "{\"level\":\"ERROR\",\"msg\":\"alert test\"}"; sleep 600; done`.
+
 ## Tests
 
-The canary is the only bespoke code in the stack, so it is the one thing with an automated
-test. It runs against a **real Loki**, with the ping URLs pointed at a stub that records
+`test/test_config.py` checks that the deploy guard, the `.env` files, compose and the alerting
+files agree with each other. It needs only Python and PyYAML.
+
+`test/alerts/run.sh` runs the production alerting files in a real Grafana against a real Loki,
+with a stub in place of Telegram. It checks which log lines alert, what the messages say, and
+that a burst or a restart doesn't send a second one. It needs Docker and takes about ten
+minutes.
+
+The canary's test runs against a **real Loki**, with the ping URLs pointed at a stub that records
 what it receives:
 
 ```bash
@@ -167,7 +238,7 @@ unreachable Loki, and on a disk over threshold. That inversion is the point: a c
 pings when it should not is strictly worse than no canary, because it converts an outage
 into a reassurance.
 
-It also runs on every pull request, alongside `docker compose config`, Alloy config
+All of these run on every pull request, alongside `docker compose config`, Alloy config
 validation and shellcheck. Those PR jobs run on GitHub's runners, never on the self-hosted
 one — that runner executes inside the LAN, and pull-request code has no business there.
 

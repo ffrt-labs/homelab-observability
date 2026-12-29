@@ -92,6 +92,11 @@ services:
       # in this compose file (mycoach#117).
       MYCOACH_DB_TAILNET_IP: ${MYCOACH_DB_TAILNET_IP}
       MYCOACH_GRAFANA_DB_PASSWORD: ${MYCOACH_GRAFANA_DB_PASSWORD}
+      # Read by grafana/provisioning/alerting/telegram.yml. `:?` makes compose
+      # stop before it touches a container when one is missing or blank.
+      # Without it Grafana would refuse to start.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?missing or blank, see .env.example}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?missing or blank, see .env.example}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       # Disposable cache. Git is the source of truth (SPEC decision 6).

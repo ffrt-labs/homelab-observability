@@ -29,6 +29,10 @@ jobs:
           HC_PING_URL_PIPELINE=http://example.invalid/ping/pipeline
           HC_PING_URL_DISK=http://example.invalid/ping/disk
           HC_PING_URL_MEMORY=http://example.invalid/ping/memory
+          MYCOACH_DB_TAILNET_IP=192.0.2.1
+          MYCOACH_GRAFANA_DB_PASSWORD=placeholder
+          TELEGRAM_BOT_TOKEN=placeholder
+          TELEGRAM_CHAT_ID=0
           EOF
 
       - name: docker compose config
@@ -36,6 +40,9 @@ jobs:
 
       - name: docker compose config (test rig)
         run: docker compose -f test/docker-compose.test.yml config -q
+
+      - name: Secrets and provisioning agree with each other
+        run: pip install --quiet PyYAML==6.0.3 && python3 test/test_config.py
 
       # Checks component wiring and argument types, not merely that the file
       # parses. Keep the digest in step with docker-compose.yml.
@@ -46,7 +53,7 @@ jobs:
             validate /etc/alloy/config.alloy
 
       - name: Shellcheck the canary
-        run: shellcheck --shell=sh canary/canary.sh && shellcheck test/run-tests.sh
+        run: shellcheck --shell=sh canary/canary.sh && shellcheck test/run-tests.sh test/alerts/run.sh
 
   canary:
     name: Canary behaviour
@@ -58,3 +65,15 @@ jobs:
       # assert that no ping is sent — the inversion is the whole point.
       - name: Run canary test suite
         run: test/run-tests.sh
+
+  alerts:
+    name: Alert behaviour
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The production alerting files in a real Grafana, reading a real Loki,
+      # with a stub in place of Telegram. About ten minutes, because it waits
+      # for the moment a duplicate message could be sent.
+      - name: Run alert test suite
+        run: test/alerts/run.sh
