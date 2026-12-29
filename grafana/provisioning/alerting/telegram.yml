@@ -1,0 +1,72 @@
+# How an alert reaches Telegram: contact point, message and policy
+# (SPEC decisions 3, 10b and 17). Every alert rule uses this path as it is.
+#
+# A rule supplies:
+#   label      app    what is failing, as the message should name it
+#   label      kind   error, outage or silence
+#   annotation logs   optional LogQL query the message links to in Explore
+#
+# Never put log text or query results in a label or annotation. Telegram is a
+# third party, and error text holds URLs and provider responses.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: telegram
+    receivers:
+      - uid: telegram
+        type: telegram
+        settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
+          chatid: $TELEGRAM_CHAT_ID
+          # The link is a long Explore URL, so it needs markup to be readable.
+          # Telegram rejects invalid HTML, which would lose the alert, so the
+          # template escapes every value with `html`.
+          parse_mode: HTML
+          disable_web_page_preview: true
+          message: '{{ template "telegram.message" . }}'
+
+templates:
+  - orgId: 1
+    name: telegram
+    # A group normally holds one alert. Several are possible if a later rule
+    # adds labels of its own; they share the link, which keeps the message far
+    # below Telegram's 4096 characters.
+    #
+    # Rules that set no `app`, and Grafana's own alerts, fall back to the
+    # rule's name and a link to the rule.
+    template: |
+      {{ define "telegram.time" }}{{ . | tz "Europe/Berlin" | date "2 Jan 15:04 MST" }}{{ end }}
+
+      {{ define "telegram.explore" -}}
+      {{- $panes := printf `{"logs":{"datasource":"loki","queries":[{"refId":"A","datasource":{"type":"loki","uid":"loki"},"expr":%q}],"range":{"from":"%d","to":"now"}}}` .Annotations.logs (.StartsAt.Add -3600000000000).UnixMilli -}}
+      explore?schemaVersion=1&orgId=1&panes={{ $panes | urlquery }}
+      {{- end }}
+
+      {{ define "telegram.message" -}}
+      {{ range .Alerts -}}
+      {{ with .Labels.app }}{{ . | html }}{{ else }}{{ .Labels.alertname | html }}{{ end -}}
+      : {{ with .Labels.kind }}{{ . | html }}{{ else }}alert{{ end }}
+      {{- if eq .Status "resolved" }}, over{{ end }}
+      Since {{ template "telegram.time" .StartsAt }}
+      {{- if eq .Status "resolved" }} until {{ template "telegram.time" .EndsAt }}{{ end }}
+      {{ end }}
+      {{- $root := .ExternalURL -}}
+      {{ with index .Alerts 0 -}}
+      {{ if .Annotations.logs -}}
+      <a href="{{ $root | html }}{{ tmpl.Exec "telegram.explore" . | html }}">Open in Grafana</a>
+      {{- else -}}
+      <a href="{{ .GeneratorURL | html }}">Open in Grafana</a>
+      {{- end }}
+      {{- end }}
+      {{- end }}
+
+# This replaces Grafana's whole policy tree, so all routing must be here.
+policies:
+  - orgId: 1
+    receiver: telegram
+    # One message per problem: an app and what is wrong with it.
+    group_by: [alertname, app]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h

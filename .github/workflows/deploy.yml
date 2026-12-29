@@ -25,7 +25,7 @@ jobs:
       # writes admin/admin into the volume permanently, while the compose
       # file continues to show a strong password and nothing anywhere
       # reports the discrepancy. The same guard now covers every secret this
-      # repo will ever add, including the Telegram token in task 2.
+      # repo will ever add, including the Telegram bot token and chat ID.
       - name: Verify required secrets and variables are present
         env:
           EDGE_BASE_DOMAIN: ${{ vars.EDGE_BASE_DOMAIN }}
@@ -36,11 +36,14 @@ jobs:
           HC_PING_URL_EVIDENCE: ${{ secrets.HC_PING_URL_EVIDENCE }}
           MYCOACH_DB_TAILNET_IP: ${{ vars.MYCOACH_DB_TAILNET_IP }}
           MYCOACH_GRAFANA_DB_PASSWORD: ${{ secrets.MYCOACH_GRAFANA_DB_PASSWORD }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           missing=""
           for name in EDGE_BASE_DOMAIN GF_SECURITY_ADMIN_PASSWORD HC_PING_URL_EVIDENCE \
                       HC_PING_URL_PIPELINE HC_PING_URL_DISK HC_PING_URL_MEMORY \
-                      MYCOACH_DB_TAILNET_IP MYCOACH_GRAFANA_DB_PASSWORD; do
+                      MYCOACH_DB_TAILNET_IP MYCOACH_GRAFANA_DB_PASSWORD \
+                      TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
             value="$(printenv "$name" || true)"
             if [ -z "$value" ]; then
               missing="$missing $name"
@@ -66,6 +69,8 @@ jobs:
           HC_PING_URL_EVIDENCE=${{ secrets.HC_PING_URL_EVIDENCE }}
           MYCOACH_DB_TAILNET_IP=${{ vars.MYCOACH_DB_TAILNET_IP }}
           MYCOACH_GRAFANA_DB_PASSWORD=${{ secrets.MYCOACH_GRAFANA_DB_PASSWORD }}
+          TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID=${{ secrets.TELEGRAM_CHAT_ID }}
           EOF
 
       # Created by homelab-edge, but declared external here. Idempotent, and

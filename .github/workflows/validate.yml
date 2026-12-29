@@ -30,6 +30,10 @@ jobs:
           HC_PING_URL_DISK=http://example.invalid/ping/disk
           HC_PING_URL_MEMORY=http://example.invalid/ping/memory
           HC_PING_URL_EVIDENCE=http://example.invalid/ping/evidence
+          MYCOACH_DB_TAILNET_IP=192.0.2.1
+          MYCOACH_GRAFANA_DB_PASSWORD=placeholder
+          TELEGRAM_BOT_TOKEN=placeholder
+          TELEGRAM_CHAT_ID=0
           EOF
 
       - name: docker compose config
@@ -48,6 +52,9 @@ jobs:
             haproxy:3.4.11-alpine3.25@sha256:3b41d541392187c5cacf411a92e79e91201c250c1b89a501459a13ea0c042f25 \
             haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
 
+      - name: Secrets and provisioning agree with each other
+        run: pip install --quiet PyYAML==6.0.3 && python3 test/test_config.py
+
       # Checks component wiring and argument types, not merely that the file
       # parses. Keep the digest in step with docker-compose.yml.
       - name: Validate Alloy configuration
@@ -57,7 +64,7 @@ jobs:
             validate /etc/alloy/config.alloy
 
       - name: Shellcheck the canary
-        run: shellcheck --shell=sh canary/canary.sh && shellcheck test/run-tests.sh
+        run: shellcheck --shell=sh canary/canary.sh && shellcheck test/run-tests.sh test/alerts/run.sh
 
   evidence:
     name: Evidence format
@@ -86,3 +93,15 @@ jobs:
       # cases assert that no ping is sent, which is the whole point.
       - name: Run the canary and Evidence proxy tests
         run: test/run-tests.sh
+
+  alerts:
+    name: Alert behaviour
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The production alerting files in a real Grafana, reading a real Loki,
+      # with a stub in place of Telegram. About ten minutes, because it waits
+      # for the moment a duplicate message could be sent.
+      - name: Run alert test suite
+        run: test/alerts/run.sh

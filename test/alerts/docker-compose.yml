@@ -1,0 +1,58 @@
+# Test rig for the alert path: a real Loki, a real Grafana with the production
+# alerting files, and a stub that answers as api.telegram.org.
+#
+# Started by run.sh, which creates TLS_DIR with a throwaway certificate.
+name: obs-alerts-test
+
+services:
+  loki:
+    image: grafana/loki:3.7.3@sha256:70b9f699fc9bb868b62f1cfd4f787dfa50242f1fd92e6089787d5d7daea75fe8
+    user: root
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ../../loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+
+  # Keep the digest in step with docker-compose.yml.
+  grafana:
+    image: grafana/grafana:13.1.0@sha256:121a7a9ece6dc10b969f1f96eed64b4f07dfac0d0b8abc070f7cb83bbde86f63
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.example.com
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      TELEGRAM_BOT_TOKEN: test-token
+      TELEGRAM_CHAT_ID: "-1001234567890"
+      # Trust the stub's certificate.
+      SSL_CERT_FILE: /tls/cert.pem
+    volumes:
+      # Production files, unmodified.
+      - ../../grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
+      - ../../grafana/provisioning/datasources/loki.yml:/etc/grafana/provisioning/datasources/loki.yml:ro
+      - ${TLS_DIR:-/nonexistent}:/tls:ro
+    depends_on:
+      - loki
+      - telegram
+
+  telegram:
+    image: python:3.12-alpine
+    command: python -u /stub_telegram.py
+    environment:
+      TLS_CERT: /tls/cert.pem
+      TLS_KEY: /tls/key.pem
+    volumes:
+      - ./stub_telegram.py:/stub_telegram.py:ro
+      - ${TLS_DIR:-/nonexistent}:/tls:ro
+    networks:
+      default:
+        aliases:
+          - api.telegram.org
+
+  # Started only via `docker compose run` by run.sh.
+  checks:
+    image: python:3.12-alpine
+    entrypoint: python -u /check_alerts.py
+    environment:
+      LOKI_URL: http://loki:3100
+      GRAFANA_URL: http://grafana:3000
+      STUB_URL: https://telegram
+    volumes:
+      - ./check_alerts.py:/check_alerts.py:ro
