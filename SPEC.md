@@ -597,8 +597,9 @@ carries an unset or unknown install, is not an Outage, so it stays in the error 
 it would hide a misconfigured app. The rules can check the shape of the fields they use, but not
 the whole schema or the app's list of codes. Intake does that.
 
-**Until Intake is live, Faults and unknown causes stay in the error alert** through one marked
-line in `errors.yml`.
+**Faults and unknown causes left the error alert on 2026-12-30,** when Intake went live. If Intake
+stops, its Healthchecks.io check sends an email. Nothing is lost, because Intake catches up from
+Loki.
 
 **When a heartbeat is missing comes from `evidence/heartbeats.json` alone.** The rules are
 generated from it and CI fails if they differ. A daily window is compared as wall-clock time in

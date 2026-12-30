@@ -187,20 +187,20 @@ An app that writes [Evidence](evidence/v1/README.md) has two more
 | `agregado: outage` | Something the app depends on failed, or a setting is wrong (`cause` is `dependency`) | An hour after the last such error |
 | `agregado: silence (digest.build)` | That job didn't report when `evidence/heartbeats.json` expects it | When it reports again |
 
-An Outage is left out of the error alert. The app's other errors, such as
-`agregado-agregado-1: error`, still alert there.
+An Outage is left out of the error alert, so it isn't reported twice.
 
-### Once Intake is live
+### Faults of apps with Evidence
 
-Faults then become issues and needn't alert. In `grafana/provisioning/alerting/errors.yml`,
-delete the line below the comment `DELETE THIS LINE when Intake is live`, and the comment:
+Intake has been live since 30 December 2026. It files their Faults and errors of unknown cause
+as issues, so those don't alert here. Outages, Silences, invalid records, records from an
+unknown install and the errors of apps without Evidence do.
+
+If Intake is switched off for longer, put this line back as the last condition of the filter in
+`grafana/provisioning/alerting/errors.yml`, after `or ev_cause!~"own|dependency|unknown"`:
 
 ```
 or ev_cause!="dependency"
 ```
-
-Nothing else changes. Outages, Silences, invalid records, records from an unknown install and
-the errors of apps without Evidence keep alerting.
 
 | File in `grafana/provisioning/alerting/` | Holds |
 |---|---|
