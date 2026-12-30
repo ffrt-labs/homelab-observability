@@ -85,8 +85,6 @@ groups:
                       or ev_code!~"[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+"
                       or ev_op!~"([a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+)?"
                       or ev_cause!~"own|dependency|unknown"
-                      # DELETE THIS LINE when Intake is live: Faults then become issues only.
-                      or ev_cause!="dependency"
                   [1h]
                 ))
           - refId: B

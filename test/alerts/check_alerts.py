@@ -233,7 +233,7 @@ def ready():
 
 
 def faults_alert():
-    """Whether Intake isn't live yet (README "Once Intake is live")."""
+    """Whether Intake isn't live yet (README "Faults of apps with Evidence")."""
     return DELETE in expr(lambda rule: rule["uid"] == "app-errors")
 
 
